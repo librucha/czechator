@@ -193,7 +193,7 @@ to change before handing the `.app` to someone else.
 
 ```bash
 make build     # both targets
-make test      # 501 tests
+make test      # 516 tests
 make icon      # build/Czechator.icns from img/exports/AppIcon.appiconset
 make app       # build/Czechator.app
 make fixtures  # regenerate the embedded fixtures after editing Fixtures/
