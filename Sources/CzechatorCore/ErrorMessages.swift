@@ -19,6 +19,8 @@ public enum ErrorMessages {
             return describe(error)
         case let error as ConfigError:
             return describe(error)
+        case let error as DictationConfigError:
+            return describe(error)
         case let error as QualityError:
             return describe(error)
         case let error as QualityFixtureError:
@@ -96,6 +98,20 @@ public enum ErrorMessages {
         case .duplicateDictionaryRule(let from):
             return "Pravidlo slovníku „\(from)“ je ve slovníku dvakrát "
                 + "(bez ohledu na diakritiku a velikost písmen)."
+        }
+    }
+
+    public static func describe(_ error: DictationConfigError) -> String {
+        switch error {
+        case .unknownTranscriber(let value):
+            return "Sekce dictation: neznámý přepis „\(value)“. Povolená hodnota: apple. "
+                + "Diktování je vypnuté."
+        case .emptyLocale:
+            return "Sekce dictation: locale je prázdné. Diktování je vypnuté."
+        case .emptyFiller:
+            return "Sekce dictation: fillers obsahuje prázdné slovo. Diktování je vypnuté."
+        case .malformed(let path):
+            return "Sekce dictation: neplatná hodnota u „\(path)“. Diktování je vypnuté."
         }
     }
 

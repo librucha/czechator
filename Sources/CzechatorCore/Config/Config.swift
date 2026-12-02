@@ -149,6 +149,18 @@ public struct Config: Sendable, Codable, Equatable {
     /// The personal dictionary: diacritic-only rules applied to every model
     /// output. Global, because a name is spelled the same whichever model ran.
     public var dictionary: [DictionaryRule]
+    /// Hold-to-dictate. Decoded in isolation: a broken section disables only
+    /// dictation, never the rest of the config (see `dictationIssue`).
+    public var dictation: DictationConfig
+    /// Why `dictation` fell back to defaults, if it did. Never encoded; while
+    /// set, `encode(to:)` skips the section so the hand-written one stays on
+    /// disk for the user to fix.
+    public var dictationIssue: DictationConfigError?
+
+    private enum CodingKeys: String, CodingKey {
+        case activeProfile, profiles, hotkeys, limits, segmentation, features, prompt, trigger,
+            dictionary, dictation
+    }
 
     public static let builtIn = Config(
         activeProfile: "local",
@@ -172,14 +184,17 @@ public struct Config: Sendable, Codable, Equatable {
         segmentation: .builtIn,
         features: .builtIn,
         prompt: .builtIn,
-        trigger: .builtIn
+        trigger: .builtIn,
+        dictation: .builtIn
     )
 
     public init(
         activeProfile: String, profiles: [String: Profile], hotkeys: [HotkeyBinding],
         limits: Limits, segmentation: SegmentationRules,
         features: FeatureFlags, prompt: PromptConfig, trigger: TriggerConfig,
-        dictionary: [DictionaryRule] = []
+        dictionary: [DictionaryRule] = [],
+        dictation: DictationConfig = .builtIn,
+        dictationIssue: DictationConfigError? = nil
     ) {
         self.activeProfile = activeProfile
         self.profiles = profiles
@@ -190,6 +205,8 @@ public struct Config: Sendable, Codable, Equatable {
         self.prompt = prompt
         self.trigger = trigger
         self.dictionary = dictionary
+        self.dictation = dictation
+        self.dictationIssue = dictationIssue
     }
 
     public init(from decoder: any Decoder) throws {
@@ -217,6 +234,48 @@ public struct Config: Sendable, Codable, Equatable {
         dictionary =
             try container.decodeIfPresent([DictionaryRule].self, forKey: .dictionary)
             ?? defaults.dictionary
+        do {
+            dictation =
+                try container.decodeIfPresent(DictationConfig.self, forKey: .dictation)
+                ?? defaults.dictation
+            dictationIssue = nil
+        } catch let error as DictationConfigError {
+            dictation = defaults.dictation
+            dictationIssue = error
+        } catch let error as DecodingError {
+            dictation = defaults.dictation
+            dictationIssue = .malformed(path: Self.path(of: error))
+        }
+    }
+
+    private static func path(of error: DecodingError) -> String {
+        let context: DecodingError.Context
+        switch error {
+        case .dataCorrupted(let c), .typeMismatch(_, let c), .keyNotFound(_, let c),
+            .valueNotFound(_, let c):
+            context = c
+        @unknown default:
+            return "dictation"
+        }
+        return context.codingPath.map(\.stringValue).joined(separator: ".")
+    }
+
+    /// Skips `dictation` while it is broken, so `ConfigStore.merge` leaves the
+    /// hand-written section on disk untouched.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(activeProfile, forKey: .activeProfile)
+        try container.encode(profiles, forKey: .profiles)
+        try container.encode(hotkeys, forKey: .hotkeys)
+        try container.encode(limits, forKey: .limits)
+        try container.encode(segmentation, forKey: .segmentation)
+        try container.encode(features, forKey: .features)
+        try container.encode(prompt, forKey: .prompt)
+        try container.encode(trigger, forKey: .trigger)
+        try container.encode(dictionary, forKey: .dictionary)
+        if dictationIssue == nil {
+            try container.encode(dictation, forKey: .dictation)
+        }
     }
 
     /// The profile the tool will actually use.
