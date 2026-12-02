@@ -19,6 +19,9 @@ private let cases: [(String, String)] = [
     ("Přijdu zítra. Ehm.", "Přijdu zítra."),
     ("Přijdu. Ehm. Pak půjdu.", "Přijdu. Pak půjdu."),
     ("Hmm. Nevím.", "Nevím."),
+    ("ehm Praha je hezká.", "Praha je hezká."),  // rule 4 only ever raises case
+    ("Přijdu. hm Praha.", "Přijdu. Praha."),
+    ("To je hm-hm dobré.", "To je - dobré."),  // pinned: see Known limitations
     ("Čas 10 : 30,\tpak", "Čas 10 : 30,\tpak"),  // no filler: byte-identical
 ]
 

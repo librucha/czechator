@@ -10,8 +10,10 @@ import Foundation
 ///    before it goes only when what follows is `.` `?` `!` `,` or end of text.
 /// 3. Spaces/tabs collapse to one, no space before `, . ? ! ; :`, text trimmed.
 ///    Newlines are kept.
-/// 4. If the filler began a sentence (start of text or after `. ? !`), the next
-///    word takes the case of the first removed filler's first letter.
+/// 4. If the filler began a sentence (start of text or after `. ? !`) and the
+///    first removed filler was capitalised, the next word is capitalised. Case
+///    is only ever raised: a lowercase filler never lowercases the next word
+///    ("ehm Praha" stays "Praha").
 /// 5. Nothing else changes. If nothing but punctuation is left, the result is empty.
 public struct FillerCleaner: Sendable {
 
@@ -37,7 +39,7 @@ public struct FillerCleaner: Sendable {
         let tokens = Self.tokenize(text)
         var out: [Token] = []
         var removedAny = false
-        var pendingUpper: Bool?  // case owed to the next word after a sentence-initial filler
+        var pendingUpper: Bool?  // capital owed to the next word after a sentence-initial filler
         var i = 0
 
         while i < tokens.count {
@@ -54,10 +56,8 @@ public struct FillerCleaner: Sendable {
             }
             guard var end = matchEnd(tokens, at: i) else {
                 var word = w
-                if let upper = pendingUpper, let first = word.first {
-                    word =
-                        (upper ? String(first).uppercased() : String(first).lowercased())
-                        + word.dropFirst()
+                if pendingUpper == true, let first = word.first {
+                    word = String(first).uppercased() + word.dropFirst()
                 }
                 pendingUpper = nil
                 out.append(.word(word))
