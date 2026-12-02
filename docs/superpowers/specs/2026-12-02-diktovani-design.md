@@ -40,8 +40,10 @@ slovník) — samostatný projekt, mimo tento návrh.
 
 **Anti-cíle**
 
-- Ztracená první slova: nahrávání musí běžet od stisku klávesy, ne až od
-  okamžiku, kdy se pozná, že jde o držení (§4).
+- Mikrofon zapnutý mimo diktování: běžný stisk klávesy nebo zkratka nesmí
+  otevřít mikrofon (oranžová tečka, přepnutí AirPods do hovorového profilu).
+- Ztracená první slova bez varování: uživatel musí poznat, kdy už se nahrává
+  (§4, §10).
 - Diktování spuštěné omylem při klávesové zkratce (držím ⌘, mačkám C).
 - Přepis, který odejde z Macu bez vědomí uživatele: služba Apple musí běžet
   na zařízení.
@@ -71,11 +73,17 @@ dlouhé diktáty.
 
 - **Držení modifikační klávesy** (výchozí pravý ⌘), nezávisle na tom, jestli
   je oprava diakritiky nastavená na hotkey, nebo na dvojí ťuknutí.
-- **Nahrávání startuje hned při stisku** do vyrovnávací paměti; diktování se
-  „potvrdí“, až klávesa vydrží stisknutá déle než `holdMs` (výchozí 300 ms).
-  Kratší stisk (ťuknutí) nahrávku zahodí a nechá ho dvojímu ťuknutí.
-- **Jiná klávesa nebo modifikátor během držení diktování zruší** a nahrávku
-  zahodí — šlo o zkratku.
+- **Mikrofon se otevře až po potvrzení držení**: klávesa musí vydržet
+  stisknutá déle než `holdMs` (výchozí 300 ms). Teprve pak se spustí
+  nahrávání, zazní krátký zvuk a ikona přejde do stavu nahrávání; uživatel
+  mluví až potom (jako v Claude Code). *Rozhodnutí uživatele* — mikrofon
+  otevřený při každém stisku by blikal u každé zkratky a přepínal AirPods do
+  hovorového profilu; trvale otevřený by svítil pořád. Cena: kdo začne
+  mluvit před zvukem, přijde o první slabiky (README, Known limitations).
+- Kratší stisk (ťuknutí) mikrofon vůbec neotevře a nechá ho dvojímu ťuknutí.
+- **Jiná klávesa nebo modifikátor během držení diktování zruší** — před
+  potvrzením se nic neotevře, po potvrzení se nahrávka zahodí a relace
+  zruší (`cancel()`).
 - Po puštění: konec nahrávání, přepis, úklid, výstup.
 - Horní mez délky nahrávky (bezpečnost proti zaseknuté klávese); hodnota je
   na builderovi, rozumně jednotky minut.
@@ -149,9 +157,16 @@ public protocol TranscriptionSession: Sendable {
 
 Chyby: `TranscriptionFailure` s kategoriemi *oprávnění odmítnuto*, *jazyk
 nepodporován*, *jazyková data se stahují*, *nedostupné na této verzi macOS*,
-*prázdný přepis*, *služba nedostupná / timeout* (ta poslední až pro HTTP
-službu). Oznámí se stejnou cestou jako dnešní chyby opravy a **nic se
-nevloží ani nezapíše do schránky**.
+*služba nedostupná / timeout* (ta poslední až pro HTTP službu). Oznámí se
+stejnou cestou jako dnešní chyby opravy a **nic se nevloží ani nezapíše do
+schránky**.
+
+**Prázdný výsledek není chyba.** *Moje volba.* Když po přepisu a úklidu
+nezbude žádný text (nic neřekl, jen berličky, váhavé krátké držení, pomalé
+druhé ťuknutí mezi `holdMs` a `maxHoldMs`), diktování skončí tiše jako
+zrušené: žádná notifikace, žádný chybový stav, žádný záznam v historii, nic
+do schránky. Jen ikona se vrátí do klidu a zazní koncový zvuk. Výsledek
+pipeline proto rozlišuje `text`, `cancelled` a `failed`.
 
 ## 6. Úklid berliček
 
@@ -218,14 +233,24 @@ konfigurace odmítne se srozumitelnou chybou):
     timeoutSeconds: 30
 ```
 
-Starý konfig bez klíče se načte s výchozími hodnotami. Nastavení dostane
+Starý konfig bez klíče se načte s výchozími hodnotami.
+
+**Chybná sekce `dictation` vypne jen diktování.** *Moje volba*, plyne z
+anti-cíle „rozbitá oprava diakritiky“: dnes každá chyba dekódování
+(`ConfigStore.load()` → `validate()`) zastaví celou aplikaci i CLI
+`czechator fix`. Sekce `dictation` se proto dekóduje a validuje zvlášť; při
+chybě je diktování vypnuté, chyba se ukáže v menu a v nastavení (jako dnešní
+problém při startu), oprava diakritiky i CLI běží dál. Při uložení z
+nastavení se chybná sekce nepřepíše bez vědomí uživatele. Nastavení dostane
 novou záložku **Diktování** se stejnými volbami (zapnout, klávesa, výstup,
 seznam berliček jako u slovníku).
 
 ## 10. Zpětná vazba během diktování
 
 Ikona v menu baru ukáže stav nahrávání (nový stav vedle `idle`/`working`).
-Zvuk při startu a konci je na builderovi (systémový, krátký, vypnutelný).
+Zvuk při startu je **povinný signál „teď mluv“** (mikrofon se otevírá až po
+potvrzení, §4); zvuk při konci také. Výběr zvuků je na builderovi
+(systémové, krátké); vypnout jde jen zvuk, ikona stav ukáže vždy.
 Historie v menu zaznamená i diktáty (náhled textu); „vrátit“ u nich znamená
 dát text znovu do schránky.
 
@@ -244,7 +269,8 @@ dát text znovu do schránky.
 - Known limitations pro diktování: anglické výrazy v české větě přepis často
   zkomolí; žádné opravy přeřeků; vložení nefunguje do polí bez fokusu a do
   zabezpečených polí; jen macOS 26+; první spuštění může stahovat jazyková
-  data.
+  data; kdo začne mluvit dřív než zazní startovní zvuk, přijde o první
+  slabiky.
 
 ## 12. Testy
 
