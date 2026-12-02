@@ -59,7 +59,8 @@ final class HoldMonitor: DictationTrigger {
         self.onCancel = onCancel
 
         // Mouse buttons and the wheel too: a cmd-click, cmd-drag or cmd-scroll
-        // held past `holdMs` is a shortcut, and must not open the microphone.
+        // held past `holdMs` is a shortcut, and must not open the microphone;
+        // a click during dictation cancels it (`translate`).
         let mask: NSEvent.EventTypeMask = [
             .flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown,
             .scrollWheel,
@@ -111,11 +112,20 @@ final class HoldMonitor: DictationTrigger {
         }
     }
 
-    /// The double tap's translation, plus mouse input. Before the hold is
-    /// confirmed a click or scroll counts as another key, so a cmd-click or
-    /// cmd-scroll never opens the microphone. Once dictation runs it is
-    /// dropped: scrolling while speaking must not throw the recording away.
+    /// The double tap's translation, plus mouse input and modifiers held
+    /// before the watched key.
+    ///
+    /// A click counts as another key whenever it comes: before confirmation it
+    /// keeps a cmd-click from opening the microphone, after it it throws the
+    /// dictation away (a cmd-click in the making). A scroll spoils the press
+    /// before confirmation only; once dictation runs it is dropped, because
+    /// scrolling a document while speaking must not throw the recording away.
     /// Keys and modifiers cancel either way.
+    ///
+    /// A watched press that arrives with another modifier already down (⇧
+    /// held, then right ⌘) is the start of a shortcut, not a hold: it reads as
+    /// another modifier, which the detector ignores while idle, so the press
+    /// is never armed.
     ///
     /// Kept here rather than in `DoubleTapMonitor.translate`, whose monitors
     /// never see mouse events and whose behaviour must not change.
@@ -123,11 +133,32 @@ final class HoldMonitor: DictationTrigger {
         _ event: NSEvent, watching modifier: ModifierKey, holding: Bool
     ) -> DoubleTapEvent? {
         switch event.type {
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            return .otherKeyDown
+        case .scrollWheel:
             return holding ? nil : .otherKeyDown
         default:
-            return DoubleTapMonitor.translate(event, watching: modifier)
+            let translated = DoubleTapMonitor.translate(event, watching: modifier)
+            if translated == .modifierPressed(modifier),
+                otherModifiersHeld(event.modifierFlags, watching: modifier)
+            {
+                return .otherModifierChanged
+            }
+            return translated
         }
+    }
+
+    /// Whether `flags` carry a modifier other than the watched key's own:
+    /// ⇧, ⌃, fn, and ⌥ or ⌘ — whichever the watched key is not. Caps Lock is
+    /// a state, not a held key, and does not count. The other key of the same
+    /// pair (left ⌘ while watching right ⌘) shares the flag and cannot be told
+    /// apart here.
+    nonisolated static func otherModifiersHeld(
+        _ flags: NSEvent.ModifierFlags, watching modifier: ModifierKey
+    ) -> Bool {
+        let others: NSEvent.ModifierFlags = [.shift, .control, .option, .command, .function]
+        return !flags.intersection(.deviceIndependentFlagsMask)
+            .intersection(others.subtracting(modifier.flag)).isEmpty
     }
 
     /// `NSEvent.timestamp` counts from boot like `systemUptime`, so the delay
