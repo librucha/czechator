@@ -69,6 +69,10 @@ final class DoubleTapMonitor: Trigger {
         action = nil
     }
 
+    func cancelPending() {
+        detector.reset()
+    }
+
     private func handle(_ event: NSEvent) {
         guard let translated = Self.translate(event, watching: modifier) else { return }
         if debug {

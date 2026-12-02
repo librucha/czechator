@@ -9,6 +9,14 @@ import CzechatorCore
 protocol Trigger: AnyObject {
     func start(_ action: @escaping @MainActor () -> Void) throws
     func stop()
+    /// Forgets a half-finished gesture. Called when a dictation hold begins on
+    /// the same key, so the hold's release cannot complete a double tap.
+    func cancelPending()
+}
+
+extension Trigger {
+    /// A key combination has nothing pending between presses.
+    func cancelPending() {}
 }
 
 /// What `AppModel` decided to install, before anything system-wide happens.

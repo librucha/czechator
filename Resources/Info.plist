@@ -12,6 +12,10 @@
     <key>CFBundleVersion</key>           <string>1</string>
     <key>LSMinimumSystemVersion</key>    <string>14.0</string>
     <key>LSUIElement</key>               <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Czechator nahrává zvuk jen po dobu, kdy držíte klávesu pro diktování.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Diktovaný zvuk se přepisuje na text přímo v tomto Macu.</string>
     <key>NSHumanReadableCopyright</key>  <string>© 2026 Libor Ondrušek · MIT</string>
 </dict>
 </plist>
