@@ -55,7 +55,12 @@ final class HoldMonitor: DictationTrigger {
         self.onEnd = onEnd
         self.onCancel = onCancel
 
-        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
+        // Mouse buttons and the wheel too: a cmd-click, cmd-drag or cmd-scroll
+        // held past `holdMs` is a shortcut, and must not open the microphone.
+        let mask: NSEvent.EventTypeMask = [
+            .flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .scrollWheel,
+        ]
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
@@ -79,7 +84,7 @@ final class HoldMonitor: DictationTrigger {
     }
 
     private func handle(_ event: NSEvent) {
-        guard let translated = DoubleTapMonitor.translate(event, watching: modifier) else { return }
+        guard let translated = Self.translate(event, watching: modifier) else { return }
         let action = detector.accept(translated, at: event.timestamp)
         if debug, let action {
             Self.log.notice(
@@ -92,6 +97,20 @@ final class HoldMonitor: DictationTrigger {
         case .ended: onEnd?()
         case .cancelled: onCancel?()
         case nil: break
+        }
+    }
+
+    /// The double tap's translation, plus mouse input counted as another key.
+    /// Kept here rather than in `DoubleTapMonitor.translate`, whose monitors
+    /// never see mouse events and whose behaviour must not change.
+    nonisolated static func translate(_ event: NSEvent, watching modifier: ModifierKey)
+        -> DoubleTapEvent?
+    {
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            return .otherKeyDown
+        default:
+            return DoubleTapMonitor.translate(event, watching: modifier)
         }
     }
 
