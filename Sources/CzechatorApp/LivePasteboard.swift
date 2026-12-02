@@ -35,9 +35,14 @@ final class LivePasteboard: PasteboardAccess {
         }
     }
 
-    func setString(_ text: String) {
+    func setString(_ text: String, transient: Bool) {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        if transient {
+            for marker in PasteboardMarker.transientWrite {
+                pasteboard.setData(Data(), forType: .init(marker))
+            }
+        }
     }
 }
 

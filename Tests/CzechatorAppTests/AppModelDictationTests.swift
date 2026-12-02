@@ -106,7 +106,28 @@ import Testing
     harness.dictationTriggers[0].hold()
 
     #expect(harness.triggers[0].cancelPendingCount == 1)
-    #expect(model.state == .recording)
+    // Still opening the session: busy, but not recording yet.
+    #expect(model.state == .working)
+}
+
+@MainActor
+@Test func startingShowsHourglassUntilTheMicrophoneOpens() async throws {
+    // `.starting` has no microphone yet; `mic.fill` would claim it does.
+    let harness = try Harness(baseConfig + dictationOn)
+    let model = harness.startedModel()
+    harness.providers[0].startGate.close()
+
+    harness.dictationTriggers[0].hold()
+    await Task.yield()
+
+    #expect(model.state == .working)
+    #expect(model.iconName == "hourglass")
+    #expect(!harness.captures[0].isRunning)
+
+    harness.providers[0].startGate.release()
+    #expect(await harness.waitUntil { model.state == .recording })
+    #expect(harness.captures[0].isRunning)
+    #expect(model.iconName == "mic.fill")
 }
 
 @MainActor

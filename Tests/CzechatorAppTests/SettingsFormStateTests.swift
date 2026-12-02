@@ -239,6 +239,21 @@ private func loadedForm(_ mutate: (inout Config) -> Void = { _ in }) -> Settings
     #expect(form.resolvedConfig.dictation.fillers == ["ehm", "hm"])
 }
 
+@Test func dictationLanguageShowsTheConfiguredLocale() {
+    var form = loadedForm()
+    #expect(form.dictationLocaleLabel == "Jazyk: čeština (cs-CZ)")
+    form.config.dictation.locale = "sk-SK"
+    #expect(form.dictationLocaleLabel == "Jazyk: sk-SK")
+}
+
+@Test func fillersPastedWithWindowsLineEndingsSplit() {
+    // "\r\n" is one Character in Swift, so splitting on "\n" alone misses it.
+    var form = loadedForm()
+    form.fillersText = "ehm\r\nhm\r\n"
+    #expect(form.resolvedConfig.dictation.fillers == ["ehm", "hm"])
+    #expect(SettingsFormState.items(from: "ehm\r\nhm\r\n") == ["ehm", "hm"])
+}
+
 @Test func brokenDictationShowsItsMessage() {
     let form = loadedForm { $0.dictationIssue = .unknownTranscriber("x") }
     #expect(form.dictationIssueMessage?.contains("x") == true)

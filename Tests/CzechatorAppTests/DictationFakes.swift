@@ -25,9 +25,20 @@ final class FakePasteboard: PasteboardAccess {
         changeCount += 1
     }
 
-    func setString(_ text: String) {
-        items = [["public.utf8-plain-text": Data(text.utf8)]]
+    /// Transient writes carry the nspasteboard.org markers, as empty data,
+    /// next to the text — the way `LivePasteboard` writes them.
+    func setString(_ text: String, transient: Bool) {
+        var item = ["public.utf8-plain-text": Data(text.utf8)]
+        if transient {
+            for marker in PasteboardMarker.transientWrite { item[marker] = Data() }
+        }
+        items = [item]
         changeCount += 1
+    }
+
+    /// The types on the first item, apart from the text itself.
+    var markers: Set<String> {
+        Set(items.first?.keys.filter { $0 != "public.utf8-plain-text" } ?? [])
     }
 }
 

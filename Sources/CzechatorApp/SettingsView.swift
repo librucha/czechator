@@ -547,7 +547,7 @@ struct SettingsView: View {
                     Text("Na místo kurzoru i do schránky").tag(DictationOutput.both)
                 }
                 Toggle("Zvuk při začátku a konci", isOn: $form.config.dictation.sound)
-                Text("Jazyk: čeština (cs-CZ)")
+                Text(form.dictationLocaleLabel)
                     .foregroundStyle(.secondary)
                 Text("Přepis: \(form.config.dictation.transcriber.kind.label)")
                     .foregroundStyle(.secondary)

@@ -172,10 +172,12 @@ struct SettingsFormState: Equatable {
     /// One entry per non-empty line, trimmed.
     ///
     /// A blank line must not become an entry: as a regular expression the empty
-    /// string matches everything, which would skip the whole document.
+    /// string matches everything, which would skip the whole document. Any
+    /// line break counts: a pasted "\r\n" is a single `Character`, which a
+    /// split on "\n" alone would not see.
     static func items(from text: String) -> [String] {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
     }
 
@@ -224,6 +226,13 @@ struct SettingsFormState: Equatable {
     /// the user explicitly replaces the section.
     var dictationControlsEnabled: Bool {
         config.dictationIssue == nil && dictationSupported
+    }
+
+    /// The locale from the configuration, named in Czech only when it is the
+    /// default; any other one the user put in the file is shown as written.
+    var dictationLocaleLabel: String {
+        let locale = config.dictation.locale
+        return locale == "cs-CZ" ? "Jazyk: čeština (cs-CZ)" : "Jazyk: \(locale)"
     }
 
     mutating func replaceBrokenDictation() {

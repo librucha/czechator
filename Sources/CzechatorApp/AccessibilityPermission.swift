@@ -18,8 +18,10 @@ enum AccessibilityPermission {
         AXIsProcessTrusted()
     }
 
-    /// Shows the system dialog. Only ever called when the user picks the
-    /// double-tap trigger — never at launch.
+    /// Shows the system dialog. Only ever called on the user's action — saving
+    /// a configuration that needs the permission (the double-tap trigger or
+    /// dictation, which both watch key presses) or the "grant" button — never
+    /// at launch.
     static func request() {
         // The literal rather than `kAXTrustedCheckOptionPrompt`: the imported
         // constant is a mutable global, which strict concurrency rejects. The

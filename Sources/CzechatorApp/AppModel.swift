@@ -5,8 +5,9 @@ import SwiftUI
 
 enum RunState: Equatable {
     case idle
-    /// A dictation is opening the microphone or recording.
+    /// A dictation is recording: the microphone is open.
     case recording
+    /// A correction runs, or a dictation is opening its session or finishing.
     case working
     case failed(String)
 }
@@ -505,9 +506,11 @@ final class AppModel: ObservableObject {
     /// state at `.failed` for `.idle` to respect.
     private func dictationPhaseChanged(_ phase: DictationPhase) {
         switch phase {
-        case .starting, .recording:
+        case .recording:
             state = .recording
-        case .finishing:
+        case .starting, .finishing:
+            // `.starting` has no microphone yet (the session is opening):
+            // busy, but `mic.fill` would claim a recording that is not there.
             state = .working
         case .idle:
             // A controller replaced during `.finishing` still reports its end;

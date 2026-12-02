@@ -7,12 +7,30 @@ struct PasteboardSnapshot: Equatable, Sendable {
     let items: [[String: Data]]
 }
 
+/// The nspasteboard.org conventions clipboard-history tools (Maccy, Paste,
+/// Alfred, Raycast, ...) honour: an item carrying these types is not recorded.
+/// The data is irrelevant; the presence of the type is the signal.
+enum PasteboardMarker {
+    /// "Gone again shortly" — the paste-then-restore of cursor mode.
+    static let transient = "org.nspasteboard.TransientType"
+    /// "Do not show or keep" — the dictated text may be private.
+    static let concealed = "org.nspasteboard.ConcealedType"
+
+    static let transientWrite = [transient, concealed]
+}
+
 @MainActor
 protocol PasteboardAccess: AnyObject {
     var changeCount: Int { get }
     func snapshot() -> PasteboardSnapshot
     func restore(_ snapshot: PasteboardSnapshot)
-    func setString(_ text: String)
+    /// `transient` adds the `PasteboardMarker` types, so clipboard-history
+    /// tools skip the write.
+    func setString(_ text: String, transient: Bool)
+}
+
+extension PasteboardAccess {
+    func setString(_ text: String) { setString(text, transient: false) }
 }
 
 @MainActor
@@ -46,7 +64,10 @@ struct DictationOutputWriter {
             keystroke.sendPaste()
         case .cursor:
             let previous = pasteboard.snapshot()
-            pasteboard.setString(text)
+            // Only here: the text is gone again in a moment, so history tools
+            // should not keep it. `both` and `clipboard` leave it for the user,
+            // who may want it in their history like any copy.
+            pasteboard.setString(text, transient: true)
             let ours = pasteboard.changeCount
             keystroke.sendPaste()
             // The target app reads the clipboard asynchronously; restoring
