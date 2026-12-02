@@ -64,7 +64,7 @@ final class AppleDictationSession: TranscriptionSession {
         var collector: Task<String, any Error>?
         var format: AVAudioFormat?
         var converter: AVAudioConverter?
-        var appended = 0
+        var tally = ChunkTally()
         /// No more audio: finishing or cancelled.
         var closed = false
         var cancelled = false
@@ -127,31 +127,48 @@ final class AppleDictationSession: TranscriptionSession {
 
     func append(_ chunk: AudioChunk) {
         state.withLock { state in
+            // An empty chunk carries no audio: neither received nor lost.
             guard !state.closed, let input = state.input, let format = state.format,
-                let buffer = Self.buffer(from: chunk, in: format, converter: &state.converter)
+                !chunk.samples.isEmpty
             else { return }
-            state.appended += 1
-            input.yield(AnalyzerInput(buffer: buffer))
+            switch Self.convert(chunk, to: format, converter: &state.converter) {
+            case .buffer(let buffer):
+                state.tally.record(.converted)
+                input.yield(AnalyzerInput(buffer: buffer))
+            case .pending:
+                state.tally.record(.pending)
+            case .failed:
+                state.tally.record(.failed)
+            }
         }
     }
 
     func finish() async throws -> String {
-        let (analyzer, collector, appended, cancelled) = state.withLock { state in
+        let (analyzer, collector, tally, cancelled) = state.withLock { state in
             state.closed = true
             state.input?.finish()
             state.input = nil
-            return (state.analyzer, state.collector, state.appended, state.cancelled)
+            return (state.analyzer, state.collector, state.tally, state.cancelled)
         }
         guard !cancelled, let analyzer, let collector else {
             throw TranscriptionFailure.recognitionFailed
         }
-        // Released before any audio got through (the hold ended while the
-        // session was opening). Finalizing an analyzer that never heard
-        // anything may throw, and this must stay a silent cancel, not an
-        // error: the result does not depend on the analyzer at all.
-        guard appended > 0 else {
+        switch tally.outcome {
+        case .nothingHeard:
+            // Released before any audio arrived (the hold ended while the
+            // session was opening). Finalizing an analyzer that never heard
+            // anything may throw, and this must stay a silent cancel, not an
+            // error: the result does not depend on the analyzer at all.
             Self.tearDown(analyzer, collector)
             return ""
+        case .lost:
+            // Audio arrived but did not all reach the analyzer. Whatever it
+            // would return is missing words, or is empty and would read as
+            // "you said nothing": a failure, not a transcript.
+            Self.tearDown(analyzer, collector)
+            throw TranscriptionFailure.recognitionFailed
+        case .transcribe:
+            break
         }
         return try await withDeadline(
             finishLimit, onTimeout: { Self.tearDown(analyzer, collector) }
@@ -160,6 +177,8 @@ final class AppleDictationSession: TranscriptionSession {
                 try await analyzer.finalizeAndFinishThroughEndOfInput()
                 return try await collector.value
             } catch {
+                // Like the timeout: nothing else would ever stop it.
+                Self.tearDown(analyzer, collector)
                 throw TranscriptionFailure.recognitionFailed
             }
         }
@@ -181,33 +200,42 @@ final class AppleDictationSession: TranscriptionSession {
         Task { await analyzer.cancelAndFinishNow() }
     }
 
-    /// Wraps a mono chunk in a PCM buffer and converts it to what the analyzer
-    /// wants (typically a lower sample rate and 16-bit integers). The converter
-    /// is kept between chunks: it carries resampling state across them.
-    private static func buffer(
-        from chunk: AudioChunk, in format: AVAudioFormat, converter: inout AVAudioConverter?
-    ) -> AVAudioPCMBuffer? {
-        guard !chunk.samples.isEmpty, chunk.sampleRate > 0,
+    private enum Conversion {
+        case buffer(AVAudioPCMBuffer)
+        /// No error, but no output yet: the converter keeps the samples for
+        /// the next chunk.
+        case pending
+        case failed
+    }
+
+    /// Wraps a non-empty mono chunk in a PCM buffer and converts it to what the
+    /// analyzer wants (typically a lower sample rate and 16-bit integers). The
+    /// converter is kept between chunks: it carries resampling state across
+    /// them.
+    private static func convert(
+        _ chunk: AudioChunk, to format: AVAudioFormat, converter: inout AVAudioConverter?
+    ) -> Conversion {
+        guard chunk.sampleRate > 0,
             let sourceFormat = AVAudioFormat(
                 standardFormatWithSampleRate: chunk.sampleRate, channels: 1),
             let source = AVAudioPCMBuffer(
                 pcmFormat: sourceFormat, frameCapacity: AVAudioFrameCount(chunk.samples.count)),
             let channel = source.floatChannelData?[0]
-        else { return nil }
+        else { return .failed }
         source.frameLength = source.frameCapacity
         chunk.samples.withUnsafeBufferPointer { samples in
             channel.update(from: samples.baseAddress!, count: samples.count)
         }
-        if sourceFormat == format { return source }
+        if sourceFormat == format { return .buffer(source) }
 
         if converter?.inputFormat != sourceFormat {
             converter = AVAudioConverter(from: sourceFormat, to: format)
         }
-        guard let converter else { return nil }
+        guard let converter else { return .failed }
         let ratio = format.sampleRate / sourceFormat.sampleRate
         let capacity = AVAudioFrameCount((Double(source.frameLength) * ratio).rounded(.up)) + 1
         guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity)
-        else { return nil }
+        else { return .failed }
 
         // Hand the chunk over once, then report "no data yet" rather than end
         // of stream: the converter must stay usable for the next chunk.
@@ -221,8 +249,49 @@ final class AppleDictationSession: TranscriptionSession {
             inputStatus.pointee = first ? .haveData : .noDataNow
             return first ? source : nil
         }
-        guard status != .error, output.frameLength > 0 else { return nil }
-        return output
+        guard status != .error else { return .failed }
+        return output.frameLength > 0 ? .buffer(output) : .pending
+    }
+}
+
+/// Counts what became of the audio of one hold, so `finish()` can tell "said
+/// nothing" from "the audio was lost". Pure, so the rule is tested without
+/// Speech or a microphone.
+struct ChunkTally: Sendable, Equatable {
+    enum Chunk: Sendable {
+        /// Handed to the analyzer.
+        case converted
+        /// Kept by the converter for later; no error.
+        case pending
+        /// Could not be converted; its audio is gone.
+        case failed
+    }
+
+    enum Outcome: Sendable, Equatable {
+        /// No audio arrived at all: a silent cancel.
+        case nothingHeard
+        /// Audio arrived, but none reached the analyzer or some was dropped.
+        case lost
+        case transcribe
+    }
+
+    private(set) var received = 0
+    private(set) var converted = 0
+    private(set) var failed = 0
+
+    mutating func record(_ chunk: Chunk) {
+        received += 1
+        switch chunk {
+        case .converted: converted += 1
+        case .pending: break
+        case .failed: failed += 1
+        }
+    }
+
+    var outcome: Outcome {
+        if received == 0 { return .nothingHeard }
+        if converted == 0 || failed > 0 { return .lost }
+        return .transcribe
     }
 }
 
