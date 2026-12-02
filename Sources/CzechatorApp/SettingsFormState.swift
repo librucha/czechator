@@ -435,13 +435,17 @@ extension SettingsFormState {
     }
 
     /// Where two sides first differ beyond diacritics and case, 1-based.
-    private static func firstDifference(_ rule: DictionaryRule) -> (position: Int, from: Character, to: Character)? {
+    private static func firstDifference(_ rule: DictionaryRule) -> (
+        position: Int, from: Character, to: Character
+    )? {
         let from = Array(rule.from)
         let to = Array(rule.to)
         for index in 0..<max(from.count, to.count) {
             let left = index < from.count ? from[index] : " "
             let right = index < to.count ? to[index] : " "
-            if DiacriticFolding.fold(String(left)).lowercased() != DiacriticFolding.fold(String(right)).lowercased() {
+            if DiacriticFolding.fold(String(left)).lowercased()
+                != DiacriticFolding.fold(String(right)).lowercased()
+            {
                 return (index + 1, left, right)
             }
         }

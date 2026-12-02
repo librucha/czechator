@@ -67,7 +67,8 @@ extension ProviderFailure {
 public struct PipelineObserver: Sendable {
     public var onExchange: @Sendable (_ sent: [String], _ received: [String]) -> Void
     public var onRejected: @Sendable (_ original: String, _ correction: String) -> Void
-    public var onDictionary: @Sendable (_ segment: String, _ applied: [DictionaryApplication]) -> Void
+    public var onDictionary:
+        @Sendable (_ segment: String, _ applied: [DictionaryApplication]) -> Void
 
     public init(
         onExchange: @escaping @Sendable ([String], [String]) -> Void,

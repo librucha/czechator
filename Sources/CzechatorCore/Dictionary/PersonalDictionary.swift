@@ -45,7 +45,9 @@ public enum DictionaryRuleProblem: Sendable, Equatable {
 extension DictionaryRule {
     public var problem: DictionaryRuleProblem? {
         if from.isEmpty || to.isEmpty { return .empty }
-        if from.contains(where: \.isNewline) || to.contains(where: \.isNewline) { return .multiline }
+        if from.contains(where: \.isNewline) || to.contains(where: \.isNewline) {
+            return .multiline
+        }
         if matchKey != to.map(PersonalDictionary.key).joined() { return .differsBeyondDiacritics }
         return nil
     }
@@ -91,7 +93,9 @@ extension PersonalDictionary {
     /// diacritics: the dictionary corrects the model, never what the user typed
     /// on purpose (`řad` stays `řad` under a `rad → rád` rule). Letter case is
     /// taken from the output, so strict mode's case alignment survives.
-    public func apply(to output: String, source: String) -> (text: String, applied: [DictionaryApplication]) {
+    public func apply(to output: String, source: String) -> (
+        text: String, applied: [DictionaryApplication]
+    ) {
         guard !rules.isEmpty else { return (output, []) }
         var out = Array(output)
         let input = Array(source)
@@ -104,16 +108,20 @@ extension PersonalDictionary {
             guard !pattern.isEmpty, pattern.count <= out.count else { continue }
             for start in 0...(out.count - pattern.count) {
                 let range = start..<(start + pattern.count)
-                guard Self.matches(pattern, keys: keys, at: start), Self.onWordBoundaries(range, in: out),
+                guard Self.matches(pattern, keys: keys, at: start),
+                    Self.onWordBoundaries(range, in: out),
                     Self.inputIsPlain(range, toInput: toInput, input: input)
                 else { continue }
                 candidates.append((rule, range))
             }
         }
-        candidates.sort { ($0.range.count, -$0.range.lowerBound) > ($1.range.count, -$1.range.lowerBound) }
+        candidates.sort {
+            ($0.range.count, -$0.range.lowerBound) > ($1.range.count, -$1.range.lowerBound)
+        }
 
         var taken: [DictionaryApplication] = []
-        for candidate in candidates where !taken.contains(where: { $0.range.overlaps(candidate.range) }) {
+        for candidate in candidates
+        where !taken.contains(where: { $0.range.overlaps(candidate.range) }) {
             for (offset, replacement) in Array(candidate.rule.to).enumerated() {
                 let index = candidate.range.lowerBound + offset
                 guard !out[index].isWhitespace else { continue }
@@ -157,7 +165,9 @@ extension PersonalDictionary {
 
     /// Every output position of the match has an input position, and none of
     /// those carries a diacritic. Uncertainty means leaving the output alone.
-    private static func inputIsPlain(_ range: Range<Int>, toInput: [Int: Int]?, input: [Character]) -> Bool {
+    private static func inputIsPlain(_ range: Range<Int>, toInput: [Int: Int]?, input: [Character])
+        -> Bool
+    {
         guard let toInput else { return false }
         return range.allSatisfy { index in
             guard let source = toInput[index] else { return false }

@@ -1,5 +1,5 @@
 DEVDIR := $(shell xcode-select -p)
-SWIFT_FORMAT := $(DEVDIR)/usr/bin/swift-format
+SWIFT_FORMAT := $(shell xcrun --find swift-format)
 
 # Command Line Tools ship Testing.framework outside the default search paths.
 # With full Xcode these directories do not exist and no flags are added.

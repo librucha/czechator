@@ -512,8 +512,10 @@ private let accentsDocs: @Sendable ([String]) -> [String] = { items in
 }
 
 @Test func dictionaryAppliesWithVerificationOff() async throws {
-    let result = try await dictionaryPipeline(FakeProvider(transform: accentsDocs), verification: false)
-        .run(ClipboardInput(text: "otevri google docs"))
+    let result = try await dictionaryPipeline(
+        FakeProvider(transform: accentsDocs), verification: false
+    )
+    .run(ClipboardInput(text: "otevri google docs"))
     #expect(result.correctedText == "otevri google docs")
 }
 
@@ -533,7 +535,8 @@ private let accentsDocs: @Sendable ([String]) -> [String] = { items in
 
 @Test func dictionaryResultIsWhatTheCacheServes() async throws {
     let provider = FakeProvider(transform: accentsDocs)
-    let input = ClipboardInput(text: "<p>google docs</p>", uti: "public.html", plainText: "google docs")
+    let input = ClipboardInput(
+        text: "<p>google docs</p>", uti: "public.html", plainText: "google docs")
     let result = try await dictionaryPipeline(provider).run(input)
     #expect(result.correctedText == "<p>google docs</p>")
     #expect(result.correctedPlainText == "google docs")

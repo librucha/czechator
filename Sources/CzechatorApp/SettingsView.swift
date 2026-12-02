@@ -478,8 +478,10 @@ struct SettingsView: View {
                                 .labelsHidden()
                             Image(systemName: "arrow.right")
                                 .foregroundStyle(.secondary)
-                            TextField("Požadovaný text", text: $row.to, prompt: Text("Požadovaný text"))
-                                .labelsHidden()
+                            TextField(
+                                "Požadovaný text", text: $row.to, prompt: Text("Požadovaný text")
+                            )
+                            .labelsHidden()
                             Button {
                                 form.removeDictionaryRow(id: row.id)
                             } label: {
@@ -493,9 +495,11 @@ struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         } else if let warning = form.dictionaryWarning(for: row.id) {
-                            Label(LocalizedStringKey(warning), systemImage: "exclamationmark.triangle")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Label(
+                                LocalizedStringKey(warning), systemImage: "exclamationmark.triangle"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }

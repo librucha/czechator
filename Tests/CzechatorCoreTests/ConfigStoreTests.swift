@@ -131,7 +131,9 @@ private func write(_ yaml: String, to url: URL) throws {
           - from: teda
             to: tedy
         """, to: url)
-    #expect(throws: ConfigError.invalidDictionaryRule(from: "teda", problem: .differsBeyondDiacritics)) {
+    #expect(
+        throws: ConfigError.invalidDictionaryRule(from: "teda", problem: .differsBeyondDiacritics)
+    ) {
         try store.load()
     }
 }

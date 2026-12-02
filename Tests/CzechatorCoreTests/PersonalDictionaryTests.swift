@@ -12,7 +12,8 @@ import Testing
 
 @Test func rejectsRulesThatChangeLetters() {
     #expect(DictionaryRule(from: "teda", to: "tedy").problem == .differsBeyondDiacritics)
-    #expect(DictionaryRule(from: "google docs", to: "google došč").problem == .differsBeyondDiacritics)
+    #expect(
+        DictionaryRule(from: "google docs", to: "google došč").problem == .differsBeyondDiacritics)
 }
 
 @Test func rejectsEmptyAndMultilineRules() {
@@ -59,10 +60,14 @@ import Testing
 @Test func validateRejectsAnInvalidAndADuplicateRule() {
     var config = Config.builtIn
     config.dictionary = [DictionaryRule(from: "teda", to: "tedy")]
-    #expect(throws: ConfigError.invalidDictionaryRule(from: "teda", problem: .differsBeyondDiacritics)) {
+    #expect(
+        throws: ConfigError.invalidDictionaryRule(from: "teda", problem: .differsBeyondDiacritics)
+    ) {
         try config.validate()
     }
-    config.dictionary = [DictionaryRule(from: "rad", to: "rád"), DictionaryRule(from: "Rad", to: "řad")]
+    config.dictionary = [
+        DictionaryRule(from: "rad", to: "rád"), DictionaryRule(from: "Rad", to: "řad"),
+    ]
     #expect(throws: ConfigError.duplicateDictionaryRule(from: "Rad")) { try config.validate() }
 }
 
@@ -82,7 +87,8 @@ private let dict = PersonalDictionary(rules: [
 }
 
 @Test func correctsANameAndKeepsTheOutputsCase() {
-    #expect(dict.apply(to: "AHMADINEZAD rekl", source: "AHMADINEZAD rekl").text == "AHMADÍNEŽÁD rekl")
+    #expect(
+        dict.apply(to: "AHMADINEZAD rekl", source: "AHMADINEZAD rekl").text == "AHMADÍNEŽÁD rekl")
     #expect(dict.apply(to: "ahmadinezad", source: "ahmadinezad").text == "ahmadínežád")
 }
 

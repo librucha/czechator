@@ -206,7 +206,9 @@ private func loadedForm(_ mutate: (inout Config) -> Void = { _ in }) -> Settings
     var form = loadedForm()
     form.addDictionaryRow(copying: "teda")
     form.dictionaryRows[0].to = "tedy"
-    #expect(form.dictionaryProblem(for: form.dictionaryRows[0].id)?.contains("4. znak: „a“ × „y“") == true)
+    #expect(
+        form.dictionaryProblem(for: form.dictionaryRows[0].id)?.contains("4. znak: „a“ × „y“")
+            == true)
 }
 
 @Test func aDuplicateRowNamesTheRowItRepeats() {
