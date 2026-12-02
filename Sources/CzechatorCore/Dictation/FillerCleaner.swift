@@ -87,19 +87,28 @@ public struct FillerCleaner: Sendable {
             }
 
             // Sentence start: start of text or after . ? !
-            if pendingUpper == nil {
+            var atStart = false
+            do {
                 var n = out.count
                 while n > 0, case .blank = out[n - 1] { n -= 1 }
-                var atStart = n == 0
+                atStart = n == 0
                 if n > 0, case .other(let c) = out[n - 1], ".?!".contains(c) { atStart = true }
-                if atStart, let first = w.first { pendingUpper = first.isUppercase }
+            }
+            if atStart {
+                if pendingUpper == nil, let first = w.first { pendingUpper = first.isUppercase }
+                // The filler was a whole sentence: its stop goes with it.
+                if m < tokens.count, case .other(let c) = tokens[m], ".?!".contains(c) {
+                    end = m + 1
+                }
             }
             i = end
         }
 
+        // Nothing removed: the text is returned exactly as it came in.
+        guard removedAny else { return text }
         var result = render(out)
         result = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        if removedAny, !result.contains(where: { $0.isLetter || $0.isNumber }) { return "" }
+        if !result.contains(where: { $0.isLetter || $0.isNumber }) { return "" }
         return result
     }
 

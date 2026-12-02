@@ -15,6 +15,11 @@ private let cases: [(String, String)] = [
     ("Eh hm eee.", ""),  // only fillers -> empty
     ("První řádek ehm\nDruhý řádek", "První řádek\nDruhý řádek"),
     ("Žádná berlička.", "Žádná berlička."),
+    ("Ehm. Zítra", "Zítra"),
+    ("Přijdu zítra. Ehm.", "Přijdu zítra."),
+    ("Přijdu. Ehm. Pak půjdu.", "Přijdu. Pak půjdu."),
+    ("Hmm. Nevím.", "Nevím."),
+    ("Čas 10 : 30,\tpak", "Čas 10 : 30,\tpak"),  // no filler: byte-identical
 ]
 
 @Test(arguments: cases)
