@@ -21,6 +21,8 @@ public enum ErrorMessages {
             return describe(error)
         case let error as DictationConfigError:
             return describe(error)
+        case let error as TranscriptionFailure:
+            return describe(error)
         case let error as QualityError:
             return describe(error)
         case let error as QualityFixtureError:
@@ -112,6 +114,25 @@ public enum ErrorMessages {
             return "Sekce dictation: fillers obsahuje prázdné slovo. Diktování je vypnuté."
         case .malformed(let path):
             return "Sekce dictation: neplatná hodnota u „\(path)“. Diktování je vypnuté."
+        }
+    }
+
+    public static func describe(_ failure: TranscriptionFailure) -> String {
+        switch failure {
+        case .microphoneDenied:
+            return "Czechator nemá přístup k mikrofonu. Povolte ho v Nastavení systému."
+        case .speechRecognitionDenied:
+            return "Czechator nemá oprávnění k rozpoznávání řeči. Povolte ho v Nastavení systému."
+        case .localeUnsupported(let locale):
+            return "Diktování nepodporuje jazyk \(locale)."
+        case .assetsInstalling:
+            return "Stahují se česká jazyková data pro diktování. Zkuste to za chvíli."
+        case .unsupportedSystem:
+            return "Diktování vyžaduje macOS 26 nebo novější."
+        case .serviceUnavailable:
+            return "Služba pro přepis řeči není dostupná."
+        case .recognitionFailed:
+            return "Řeč se nepodařilo přepsat."
         }
     }
 
