@@ -1,0 +1,279 @@
+# Diktování — design
+
+**Stav:** návrh k implementaci
+**Datum:** 2026-12-02
+
+## 1. Záměr
+
+Uživatel dnes diktuje skoro všude. V Claude Code to funguje pohodlně: podrží
+klávesu, mluví, pustí a text je na místě. Chce totéž v každé aplikaci, s
+českým přepisem a bez slovních berliček („ehm“ a vlastních vycpávek).
+
+Diktování je zároveň první krok k novému vymezení czechatoru: z nástroje,
+který „mění jen diakritiku“, se stává **pomocník s češtinou v anglickém
+počítačovém světě**. Dalším krokem má být náhrada EasyDictu (překlady,
+slovník) — samostatný projekt, mimo tento návrh.
+
+## 2. Cíle, ne-cíle, anti-cíle
+
+**Cíle**
+
+- Držením klávesy se nahrává, po puštění se řeč přepíše, vyčistí od berliček
+  a výsledek se vloží na místo kurzoru, uloží do schránky, nebo obojí —
+  v libovolné aplikaci.
+- Přepis lokálně, výchozí služba Apple `DictationTranscriber` (framework
+  Speech), čeština, s interpunkcí.
+- Berličky se mažou podle seznamu v nastavení, deterministicky, bez LLM.
+- Přepis je za provider rozhraním (jako LLM providery), připraveným na druhou
+  službu: Whisper běžící jako
+  samostatná služba, ke které czechator dostane jen konfiguraci (adresu).
+- README a vymezení czechatoru se přepíšou na „pomocníka s češtinou“.
+
+**Ne-cíle**
+
+- LLM nad přepisem. Uživatel výslovně nechce opravy přeřeků ani uhlazování:
+  stačí smazat berličky a mít interpunkci.
+- Implementace Whisperu. Jen rozhraní, do kterého ho jde později doplnit.
+- Automatické učení berliček. Nejdřív seznam; učení až podle zkušenosti.
+- Překlady a slovník (náhrada EasyDictu) — další projekt.
+- Diktování na macOS starším než 26 (viz §8).
+
+**Anti-cíle**
+
+- Ztracená první slova: nahrávání musí běžet od stisku klávesy, ne až od
+  okamžiku, kdy se pozná, že jde o držení (§4).
+- Diktování spuštěné omylem při klávesové zkratce (držím ⌘, mačkám C).
+- Přepis, který odejde z Macu bez vědomí uživatele: služba Apple musí běžet
+  na zařízení.
+- Rozbitá stávající oprava diakritiky: dvojí ťuknutí a hotkey musí fungovat
+  dál beze změny.
+
+## 3. Přístupy (zvažované, vybraný)
+
+Pro přepis byly tři cesty k Whisperu:
+
+1. **Whisper jako lokální HTTP služba** (whisper.cpp `whisper-server`, API
+   kompatibilní s OpenAI `/v1/audio/transcriptions`) — czechator posílá audio
+   jako dnes text Ollamě; model spravuje uživatel. **Vybráno jako budoucí
+   druhá služba**, teď se jen připraví rozhraní.
+2. Whisper přímo v aplikaci (WhisperKit) — velká závislost, aplikace by si
+   spravovala GB modelů. Zamítnuto.
+3. Volání `whisper-cli` pro každý diktát — model se pokaždé načítá znovu,
+   sekundy čekání. Zamítnuto.
+
+Výchozí a jedinou implementovanou službou je **Apple `DictationTranscriber`**:
+na Macu uživatele (macOS 27.2.1) češtinu podporuje, běží lokálně a nic se
+nestahuje navíc. Novější `SpeechTranscriber` češtinu nemá; starší
+`SFSpeechRecognizer` ji má, ale `DictationTranscriber` je jeho nástupce pro
+dlouhé diktáty.
+
+## 4. Spouštění
+
+- **Držení modifikační klávesy** (výchozí pravý ⌘), nezávisle na tom, jestli
+  je oprava diakritiky nastavená na hotkey, nebo na dvojí ťuknutí.
+- **Nahrávání startuje hned při stisku** do vyrovnávací paměti; diktování se
+  „potvrdí“, až klávesa vydrží stisknutá déle než `holdMs` (výchozí 300 ms).
+  Kratší stisk (ťuknutí) nahrávku zahodí a nechá ho dvojímu ťuknutí.
+- **Jiná klávesa nebo modifikátor během držení diktování zruší** a nahrávku
+  zahodí — šlo o zkratku.
+- Po puštění: konec nahrávání, přepis, úklid, výstup.
+- Horní mez délky nahrávky (bezpečnost proti zaseknuté klávese); hodnota je
+  na builderovi, rozumně jednotky minut.
+- Sdílí detekci událostí s `DoubleTapMonitor` (`NSEvent` global + local
+  monitor, `flagsChanged`/`keyDown`), proto vyžaduje oprávnění Accessibility
+  jako dvojí ťuknutí.
+
+**Souběh s dvojím ťuknutím na stejné klávese:** ťuknutí je kratší než
+`maxHoldMs`, držení delší než `holdMs`; výchozí `holdMs` (300) ≤ výchozí
+`maxHoldMs` (500) znamená, že stisk mezi 300 a 500 ms je pro obojí. Builder
+zajistí, že jeden stisk nespustí obojí: potvrzené diktování ruší rozpracované
+dvojí ťuknutí. Konfigurace musí odmítnout `holdMs` > `maxHoldMs`, pokud
+diktování a dvojí ťuknutí sdílí klávesu? — ne: delší `holdMs` je v pořádku,
+jen se diktování potvrdí později. *Můj návrh:* žádné omezení, jen zmínka v
+README.
+
+## 5. Přepis — provider pattern
+
+Stejný vzor jako u LLM: dnes `LLMProvider` (protokol v
+`CzechatorCore/Providers`) má implementace `OllamaProvider` a
+`OpenAICompatProvider`, vybírá je `Profile.kind` (`ProfileKind`) a skládá je
+továrna `makeProvider(_:)` v `AppModel`. Pipeline zná jen protokol, testy
+dostanou falešný provider. Přepis řeči to zopakuje 1:1:
+
+| LLM (dnes) | přepis (nové) |
+|---|---|
+| `protocol LLMProvider` | `protocol SpeechToTextProvider` |
+| `OllamaProvider`, `OpenAICompatProvider` | `AppleDictationProvider`; později `OpenAICompatSpeechProvider` |
+| `ProfileKind` (`ollama`, `openai-compat`) | `TranscriberKind` (`apple`; později `openai-compat`) |
+| `Profile` (endpoint, model, timeout, apiKey) | `TranscriberConfig` (kind; později endpoint, model, timeoutSeconds, apiKey) |
+| `makeProvider(_:)` | `makeTranscriber(_:)` |
+| `ProviderFailure` → `ErrorMessages` | `TranscriptionFailure` → `ErrorMessages` |
+
+Na rozdíl od LLM, kde jde dovnitř hotový text, přepis dostává audio
+průběžně, dokud uživatel drží klávesu. Proto provider vrací **relaci**:
+
+```swift
+public protocol SpeechToTextProvider: Sendable {
+    /// Připraví přepis (oprávnění, jazyk, jazyková data) a otevře relaci.
+    func start(locale: Locale) async throws -> any TranscriptionSession
+}
+
+public protocol TranscriptionSession: Sendable {
+    func append(_ chunk: AudioChunk)          // volá se během držení
+    func finish() async throws -> String      // puštění klávesy → text
+    func cancel()                             // zkratka / krátký stisk
+}
+```
+
+- `AudioChunk` je neutrální typ (vzorky PCM + vzorkovací frekvence), aby
+  rozhraní nezáviselo na AVFoundation a falešný provider v testech byl
+  triviální. Převod na `AVAudioPCMBuffer` je uvnitř Apple provideru.
+  *Moje volba.*
+- **`AppleDictationProvider`** — `DictationTranscriber` přes
+  `SpeechAnalyzer`, lokálně, s interpunkcí. Streamuje: přepisuje už během
+  držení, `finish()` jen dokončí poslední úsek. `@available(macOS 26, *)`.
+- **Budoucí `OpenAICompatSpeechProvider`** (Whisper jako služba, např.
+  whisper.cpp `whisper-server`) — relace jen sbírá audio a po `finish()` ho
+  pošle jako WAV na `endpoint` (`/v1/audio/transcriptions`, multipart).
+  Konfigurace je **jen adresa služby**, model, timeout a volitelně
+  `apiKey` jako `SecretRef` — stejně jako LLM profil. Pro takové dávkové
+  služby bude společný adaptér `BufferedTranscriptionSession` (sbírá
+  `AudioChunk`, při `finish()` zavolá jednorázové
+  `transcribe(audio:) async throws -> String`), takže nová služba
+  implementuje jen tu jednu metodu. Ten adaptér se teď **nepíše**; vznikne
+  s první dávkovou službou.
+- **Přidání Whisperu později** = nový case v `TranscriberKind`, nová
+  implementace, jedna větev v `makeTranscriber`, klíče v `TranscriberConfig`
+  a v ukázce konfigurace v README. Nic dalšího (spouštění, úklid, výstup) se
+  nemění.
+
+Chyby: `TranscriptionFailure` s kategoriemi *oprávnění odmítnuto*, *jazyk
+nepodporován*, *jazyková data se stahují*, *nedostupné na této verzi macOS*,
+*prázdný přepis*, *služba nedostupná / timeout* (ta poslední až pro HTTP
+službu). Oznámí se stejnou cestou jako dnešní chyby opravy a **nic se
+nevloží ani nezapíše do schránky**.
+
+## 6. Úklid berliček
+
+- Seznam slov a frází v nastavení, výchozí: `ehm`, `eh`, `hm`, `hmm`, `eee`.
+  *Můj návrh* výchozího seznamu; uživatel si doplní vlastní.
+- Mazání bez ohledu na velikost písmen a diakritiku (`fold`), jen celá slova a
+  fráze na hranicích slov.
+- Po smazání se srovná, co by zůstalo rozbité: zdvojené mezery, osiřelá čárka
+  („ehm, zítra“ → „zítra“), velké písmeno na začátku věty („Ehm zítra“ →
+  „Zítra“). Přesná pravidla jsou na builderovi; testy je musí ukázat.
+- Žádné LLM, žádné jiné změny textu.
+
+## 7. Výstup
+
+Volba v nastavení, výchozí **obojí**:
+
+| volba | co se stane |
+|---|---|
+| `cursor` | text do schránky, `Cmd+V` do aplikace s fokusem, pak se schránka vrátí do předchozího stavu |
+| `clipboard` | jen do schránky |
+| `both` | do schránky a `Cmd+V`; text ve schránce zůstane |
+
+`Cmd+V` se posílá jako syntetická událost (`CGEvent`), což vyžaduje
+Accessibility. Když vstupní pole nemá fokus, aplikace vložení ignoruje; to se
+nedá zjistit, zůstává to jako omezení (README).
+
+## 8. Platforma a oprávnění
+
+- `DictationTranscriber` existuje od macOS 26. Balík má dnes minimum macOS
+  14. *Moje volba:* minimum se nemění; na macOS < 26 je diktování v
+  nastavení nedostupné s vysvětlením, oprava diakritiky funguje dál.
+- Nová oprávnění: mikrofon (`NSMicrophoneUsageDescription`) a rozpoznávání
+  řeči (`NSSpeechRecognitionUsageDescription`), česky, v
+  `Resources/Info.plist`. Žádá se o ně až při zapnutí diktování, ne při
+  startu aplikace.
+- Jazykové prostředky pro češtinu může systém poprvé stáhnout
+  (`AssetInventory`); stav stahování se oznámí, diktování do té doby
+  nedostupné.
+
+## 9. Konfigurace
+
+Nový klíč nejvyšší úrovně, výchozí vypnuto:
+
+```yaml
+dictation:
+  enabled: false
+  modifier: rightCommand     # rightCommand | leftCommand | rightOption | leftOption
+  holdMs: 300                # jak dlouho držet, než se diktování potvrdí
+  output: both               # cursor | clipboard | both
+  locale: cs-CZ
+  transcriber:
+    kind: apple              # apple (zatím jediná hodnota)
+  fillers: [ehm, eh, hm, hmm, eee]
+```
+
+Budoucí Whisper služba by vypadala takto (teď neplatné, `kind` mimo `apple`
+konfigurace odmítne se srozumitelnou chybou):
+
+```yaml
+  transcriber:
+    kind: openai-compat
+    endpoint: http://localhost:8080
+    model: large-v3-turbo
+    timeoutSeconds: 30
+```
+
+Starý konfig bez klíče se načte s výchozími hodnotami. Nastavení dostane
+novou záložku **Diktování** se stejnými volbami (zapnout, klávesa, výstup,
+seznam berliček jako u slovníku).
+
+## 10. Zpětná vazba během diktování
+
+Ikona v menu baru ukáže stav nahrávání (nový stav vedle `idle`/`working`).
+Zvuk při startu a konci je na builderovi (systémový, krátký, vypnutelný).
+Historie v menu zaznamená i diktáty (náhled textu); „vrátit“ u nich znamená
+dát text znovu do schránky.
+
+## 11. Nové vymezení czechatoru (README)
+
+- Úvod: pomocník s češtinou na Macu — oprava diakritiky ve schránce a
+  diktování.
+- Sliby po funkcích, ne globálně: oprava diakritiky si ponechává svou
+  verifikaci a všechny současné záruky (platí dál); diktování žádnou takovou
+  záruku nemá — přepis je, jaký je, mažou se jen berličky. *Moje volba:*
+  stávající záruky opravy diakritiky nerušit, jen přestat tvrdit, že
+  czechator jako celek nikdy nemění nic jiného než diakritiku.
+- Projít všechna *never/only/nothing else* tvrzení (Not in scope, How it
+  protects your text, Features, Known limitations) — každé buď omezit na
+  opravu diakritiky, nebo zrušit.
+- Known limitations pro diktování: anglické výrazy v české větě přepis často
+  zkomolí; žádné opravy přeřeků; vložení nefunguje do polí bez fokusu a do
+  zabezpečených polí; jen macOS 26+; první spuštění může stahovat jazyková
+  data.
+
+## 12. Testy
+
+TDD tam, kde je logika bez hardwaru:
+
+- detektor držení (stav: stisk → potvrzení po `holdMs` → puštění; zrušení
+  jinou klávesou; krátký stisk = ne-diktování; souběh s dvojím ťuknutím);
+- úklid berliček (slova, fráze, diakritika, velikost písmen, čárky, mezery,
+  velké písmeno na začátku);
+- výstup podle volby (cursor/clipboard/both, obnova schránky) přes testovací
+  náhradu schránky a vkládání;
+- konfigurace (round-trip, starý konfig bez klíče, neplatné hodnoty);
+- diktovací pipeline přes falešný `SpeechToTextProvider` (zrušení, chyba,
+  prázdný text → nic se nevloží; audio dorazí do relace celé a ve správném
+  pořadí);
+- `TranscriberConfig` (výchozí `apple`, neznámý `kind` odmítnut se
+  srozumitelnou chybou);
+- stav formuláře nastavení jako u `SettingsFormState`.
+
+Skutečný mikrofon, `DictationTranscriber` a vkládání do jiné aplikace se
+ověří ručně (a snímkem obrazovky), ne unit testem.
+
+## 13. Co je na builderovi
+
+Formát a délka vyrovnávací paměti audia, horní mez délky nahrávky, zvuky,
+přesná pravidla úklidu po smazání berličky, rozvržení záložky, rozdělení do
+souborů. Daná je jen hranice: protokoly `SpeechToTextProvider`,
+`TranscriptionSession`, `AudioChunk`, `TranscriberConfig`,
+`TranscriptionFailure`, úklid berliček a detektor držení patří do
+`CzechatorCore` (testovatelné bez hardwaru, bez AVFoundation);
+`AppleDictationProvider`, nahrávání mikrofonu a vkládání `Cmd+V` do
+`CzechatorApp`. CLI diktování nemá.
