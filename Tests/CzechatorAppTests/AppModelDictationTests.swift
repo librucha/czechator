@@ -262,7 +262,22 @@ private let failingCorrection = """
 
     model.applyChange { $0.dictation.enabled = true }
 
-    #expect(await harness.waitUntil { harness.dictationPermissionRequests == 1 })
+    #expect(await harness.waitUntil { harness.dictationTriggers.count == 1 })
+    #expect(harness.dictationPermissionRequests == 1)
+    #expect(model.dictationProblem == nil)
+}
+
+@MainActor
+@Test func handEditedConfigAsksOnceAndInstallsWhenGranted() async throws {
+    // Dictation switched on in the file is still the user switching it on.
+    let harness = try Harness(baseConfig + dictationOn)
+    harness.dictationPermitted = false
+    let model = harness.startedModel()
+    #expect(harness.dictationTriggers.isEmpty)
+
+    #expect(await harness.waitUntil { harness.dictationTriggers.count == 1 })
+    #expect(harness.dictationPermissionRequests == 1)
+    #expect(harness.dictationTriggers[0].startCount == 1)
     #expect(model.dictationProblem == nil)
 }
 
@@ -278,6 +293,38 @@ private let failingCorrection = """
     #expect(await harness.waitUntil { model.dictationProblem != nil })
     #expect(model.dictationProblem?.contains("Soukromí") == true)
     #expect(model.dictationProblem?.contains("Mikrofon") == true)
+    #expect(harness.dictationTriggers.isEmpty)
+    #expect(harness.dictationPermissionRequests == 1)
+}
+
+@MainActor
+@Test func permissionsGrantedLaterInSystemSettingsInstallDictation() async throws {
+    let harness = try Harness(baseConfig + dictationOn)
+    harness.dictationPermitted = false
+    harness.dictationPermissionAnswer = false
+    let model = harness.startedModel()
+    #expect(await harness.waitUntil { model.dictationProblem != nil })
+
+    harness.dictationPermitted = true
+    model.refreshAccessibilityState()
+
+    #expect(harness.dictationTriggers.count == 1)
+    #expect(model.dictationProblem == nil)
+}
+
+@MainActor
+@Test func aPermissionAnswerAfterANewerReloadIsDropped() async throws {
+    // Two reloads while the dialog is up: only the second one may install.
+    let harness = try Harness(baseConfig + dictationOn)
+    harness.dictationPermitted = false
+    let model = harness.makeModel()
+    model.reload()
+    model.reload()
+
+    #expect(await harness.waitUntil { harness.dictationPermissionRequests == 2 })
+    #expect(await harness.waitUntil { !harness.dictationTriggers.isEmpty })
+    await Task.yield()
+    #expect(harness.dictationTriggers.count == 1)
 }
 
 @MainActor

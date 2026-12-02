@@ -64,6 +64,9 @@ final class AppModel: ObservableObject {
     /// The `dictationProblem` the preparation put there, so that a later
     /// success clears only its own message.
     private var preparationProblem: String?
+    /// Counts `setUpDictation()` calls, so a permission answer that arrives
+    /// after a newer reload is dropped.
+    private var dictationSetup = 0
     private let notifications = NotificationCenterBridge()
     private let source = PasteboardSource()
     private let sink = PasteboardSink()
@@ -245,12 +248,13 @@ final class AppModel: ObservableObject {
     /// app runs, and opening the menu is the cheapest place to notice.
     ///
     /// The same moments pick up dictation permissions granted in System
-    /// Settings after a save reported them denied.
+    /// Settings after they were reported denied.
     func refreshAccessibilityState() {
         if dictationProblem == AppErrorMessages.dictationPermissionsDenied,
             dictationPermissions()
         {
-            dictationProblem = nil
+            reload()
+            return
         }
         guard config.trigger.kind == .doubleTap || dictationWatchesKeys else { return }
         if accessibilityGranted() == needsAccessibility { reload() }
@@ -364,25 +368,10 @@ final class AppModel: ObservableObject {
             // tap, so the dialog arrives with its reason obvious. Left to the
             // button alone, they would have to go looking for something they do
             // not yet know exists.
+            // The microphone and speech dialogs come from `reload()` itself.
             if needsAccessibility { grantAccessibility() }
-            askForDictationPermissions()
         } catch {
             startupProblem = AppErrorMessages.describe(error)
-        }
-    }
-
-    /// Same reasoning as Accessibility: the save that switched dictation on is
-    /// when the dialogs make sense. A permission already denied shows no
-    /// dialog, only System Settings can change it — so the menu says where.
-    private func askForDictationPermissions() {
-        guard dictationWatchesKeys, !dictationPermissions() else { return }
-        Task {
-            guard await !requestDictationPermissions() else { return }
-            // An Accessibility problem keeps its place: it comes with the
-            // button that fixes it.
-            if dictationProblem == nil {
-                dictationProblem = AppErrorMessages.dictationPermissionsDenied
-            }
         }
     }
 
@@ -395,6 +384,7 @@ final class AppModel: ObservableObject {
     }
 
     private func setUpDictation() {
+        dictationSetup += 1
         // `stop()` during a hold calls nothing back, so the recording has to be
         // ended here or the microphone stays open until the duration cap.
         dictationTrigger?.stop()
@@ -419,7 +409,28 @@ final class AppModel: ObservableObject {
             dictationProblem = AppErrorMessages.dictationAccessibilityRequired
             return
         }
+        // Dictation is switched on — in the settings window or by hand in the
+        // file — so this is when the dialogs make sense, never while it is off.
+        // A permission already denied shows no dialog (only System Settings can
+        // change it), so the menu says where.
+        guard dictationPermissions() else {
+            let setup = dictationSetup
+            Task {
+                let granted = await requestDictationPermissions()
+                // A later reload has taken over.
+                guard dictationSetup == setup else { return }
+                if granted {
+                    installDictation()
+                } else {
+                    dictationProblem = AppErrorMessages.dictationPermissionsDenied
+                }
+            }
+            return
+        }
+        installDictation()
+    }
 
+    private func installDictation() {
         let controller: DictationController
         do {
             controller = try makeDictation(

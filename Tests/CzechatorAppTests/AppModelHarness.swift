@@ -141,6 +141,8 @@ final class Harness {
             requestDictationPermissions: { [weak self] in
                 guard let self else { return false }
                 self.dictationPermissionRequests += 1
+                // Granted in the dialog stays granted, as in the system.
+                if self.dictationPermissionAnswer { self.dictationPermitted = true }
                 return self.dictationPermissionAnswer
             })
     }
