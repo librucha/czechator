@@ -1,7 +1,24 @@
 # Diktování — design
 
-**Stav:** implementováno; kde se kód odchýlil, je to vyznačeno (§8, §9)
+**Stav:** implementováno, čeká ruční ověření (skutečný mikrofon,
+`DictationTranscriber`, vložení do jiné aplikace)
 **Datum:** 2026-12-02
+
+**Odchylky implementace od tohoto návrhu** (kromě těch vyznačených přímo v
+§8 a §9):
+
+- **§4 myš a modifikátory:** cokoli před potvrzením držení — klávesa,
+  modifikátor, klik i kolečko — stisk zkazí a mikrofon se neotevře. Po
+  potvrzení klik nahrávku zruší jako jiná klávesa, kolečko se ignoruje (dá se
+  scrollovat a mluvit). Stisk sledované klávesy, když už je držený jiný
+  modifikátor (⇧, ⌃, fn, ⌥ u ⌘ / ⌘ u ⌥), je zkratka a nikdy se nepotvrdí.
+- **§5 `prepare(locale:)`:** `SpeechToTextProvider` má navíc
+  `prepare(locale:)`, které ověří jazyk a stáhne jazyková data už při
+  nastavení diktování, ne až při prvním držení.
+- **§8 stahování jazykových dat:** stahuje se na pozadí; že data ještě
+  nejsou, se oznámí až držením, které kvůli tomu selže — ne předem.
+- **§8 oprávnění:** žádá se o ně i při startu, když konfigurace diktování už
+  zapíná (vyznačeno v §8).
 
 ## 1. Záměr
 
@@ -83,7 +100,8 @@ dlouhé diktáty.
 - Kratší stisk (ťuknutí) mikrofon vůbec neotevře a nechá ho dvojímu ťuknutí.
 - **Jiná klávesa nebo modifikátor během držení diktování zruší** — před
   potvrzením se nic neotevře, po potvrzení se nahrávka zahodí a relace
-  zruší (`cancel()`).
+  zruší (`cancel()`). *Upřesněno při implementaci:* myš a modifikátory
+  držené předem — viz Odchylky v záhlaví.
 - Po puštění: konec nahrávání, přepis, úklid, výstup.
 - Horní mez délky nahrávky (bezpečnost proti zaseknuté klávese); hodnota je
   na builderovi, rozumně jednotky minut.
@@ -125,6 +143,7 @@ public protocol SpeechToTextProvider: Sendable {
     /// Připraví přepis (oprávnění, jazyk, jazyková data) a otevře relaci.
     func start(locale: Locale) async throws -> any TranscriptionSession
 }
+// Odchylka: navíc `prepare(locale:)` — viz Odchylky v záhlaví.
 
 public protocol TranscriptionSession: Sendable {
     func append(_ chunk: AudioChunk)          // volá se během držení
@@ -213,7 +232,8 @@ nedá zjistit, zůstává to jako omezení (README).
   menu jen řekne kde.
 - Jazykové prostředky pro češtinu může systém poprvé stáhnout
   (`AssetInventory`); stav stahování se oznámí, diktování do té doby
-  nedostupné.
+  nedostupné. *Odchylka:* oznámí se až držením, které selže (viz Odchylky v
+  záhlaví).
 
 ## 9. Konfigurace
 

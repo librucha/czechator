@@ -5,7 +5,7 @@ promises:
 
 - **Diacritics correction.** Restores Czech diacritics in whatever is on your
   clipboard — press a hotkey, paste the fixed text. Checked before anything is
-  written.
+  written, unless a profile switches verification off.
 - **Dictation.** Hold a key, speak Czech, release: the transcript is pasted at
   the cursor, left on the clipboard, or both. Off by default, macOS 26 or
   newer, app only. Nothing checks it.
@@ -235,7 +235,7 @@ to change before handing the `.app` to someone else.
 
 ```bash
 make build     # both targets
-make test      # 551 tests
+make test      # 565 tests
 make icon      # build/Czechator.icns from img/exports/AppIcon.appiconset
 make app       # build/Czechator.app
 make fixtures  # regenerate the embedded fixtures after editing Fixtures/
@@ -670,11 +670,14 @@ lands where `output` says. It is off by default: switch it on in the
 **Diktování** tab of the settings, or with `enabled: true` under `dictation:`.
 It needs macOS 26 and the app; the CLI has no dictation.
 
-1. **Press and hold** the key (right ⌘ by default). Nothing opens yet.
+1. **Press and hold** the key (right ⌘ by default). Nothing opens yet. A press
+   made while another modifier (⇧, ⌃, fn, or ⌥ for a ⌘ key and ⌘ for an ⌥ key)
+   is already down is a shortcut, not a hold, and never opens anything.
 2. **After `holdMs`** (300 ms) with no other key, modifier, click or scroll, the
-   hold is confirmed: the microphone opens, the start sound plays (*Tink*) and
-   the menu bar icon turns into a microphone. **Speak now** — anything said
-   before the sound is not recorded.
+   hold is confirmed: the icon shows an hourglass while the recogniser opens,
+   then the microphone opens, the start sound plays (*Tink*) and the menu bar
+   icon turns into a microphone. **Speak now** — anything said before the sound
+   is not recorded.
 3. **Release.** Recording stops, the icon shows an hourglass while the
    transcript is finished, fillers are removed, the text is written out and the
    end sound plays (*Pop*). `sound: false` silences both sounds; the icon shows
@@ -690,10 +693,11 @@ one held longer than `holdMs` before its second key, does open it (see
 
 - **Another key or modifier during the hold cancels it.** Before confirmation
   nothing has opened; after it the recording is thrown away, with no sound and
-  nothing written. A mouse click or scroll before confirmation spoils the hold
-  the same way, so a ⌘-click within `holdMs` never opens the microphone; once
-  recording, mouse input is ignored, so you can scroll while you speak — which
-  also means a slow ⌘-click does not stop the recording.
+  nothing written. A mouse click counts as another key either way: a ⌘-click
+  within `holdMs` never opens the microphone, and a click while recording
+  throws the recording away. Scrolling spoils the hold only before
+  confirmation; once recording it is ignored, so you can scroll while you
+  speak — which also means a slow ⌘-scroll does not stop the recording.
 - **A recording stops by itself after 5 minutes** — a safety net for a stuck
   key — and what was recorded is transcribed.
 - **Nothing recognised is not an error.** Silence, or nothing but fillers,
@@ -703,13 +707,14 @@ one held longer than `holdMs` before its second key, does open it (see
   the same way.
 - **A failure writes nothing.** Nothing is pasted and the clipboard is left
   alone; the error shows in the menu, in a notification and in the history,
-  like a failed correction.
+  like a failed correction. Audio that was recorded but could not be handed to
+  the recogniser counts as a failure, not as silence.
 - **History.** A dictation appears with a preview; clicking it puts the
   dictated text on the clipboard again.
 
 | `output` | what happens |
 |---|---|
-| `cursor` | the text goes to the clipboard, a synthetic ⌘V pastes it into the focused app, and 300 ms later the previous clipboard is put back — unless something else was copied meanwhile |
+| `cursor` | the text goes to the clipboard, marked as transient so clipboard-history tools can skip it, a synthetic ⌘V pastes it into the focused app, and 300 ms later the previous clipboard is put back — unless something else was copied meanwhile |
 | `clipboard` | the text goes to the clipboard, nothing is pasted |
 | `both` (default) | pasted as with `cursor`, and left on the clipboard |
 
@@ -720,11 +725,14 @@ czechator cannot tell whether it landed anywhere.
 `ehm` takes `Ehm` and `EHM` but not `ehmota`. A comma right after a filler goes
 with it; the comma before it only when what follows is the end of the text or
 `.` `?` `!` `,`. A filler that is a sentence of its own takes its full stop with
-it, and at the start of a sentence the next word inherits its capital:
+it, and at the start of a sentence a capitalised filler passes its capital to
+the next word. Case is only ever raised: a lowercase filler never lowercases
+what follows.
 
 | dictated | written |
 |---|---|
 | `Ehm, zítra přijdu.` | `Zítra přijdu.` |
+| `ehm Praha je hezká.` | `Praha je hezká.` |
 | `Řekl, ehm, že přijde.` | `Řekl, že přijde.` |
 | `Přijdu. Ehm. Pak půjdu.` | `Přijdu. Pak půjdu.` |
 | `Půjdu, ehm, zítra.` | `Půjdu, zítra.` — see [Known limitations](#known-limitations) |
@@ -811,6 +819,9 @@ rebuild.
   trigger and dictation; the key combination needs no permission.
 - **Neither correction trigger fires into a secure input field.** While a
   password field has focus, macOS delivers no key events to any application.
+  What dictation does under secure input (a password field, or Terminal's or
+  iTerm's *Secure Keyboard Entry*) is unverified — see the dictation
+  limitations below.
 - **Wrong diacritics are not detected.** Verification proves nothing *but*
   diacritics changed; it cannot prove the diacritics are right. `bít` and `byt`
   fold identically, so picking the wrong one passes. That is a model-quality
@@ -891,31 +902,48 @@ Dictation has limitations of its own:
   microphone opens only after the hold is confirmed; the sound is the signal.
 - **A hesitant shortcut or ⌘-click on the dictation key opens the
   microphone.** The hold is confirmed for any press still clean after
-  `holdMs`. Hold ⌘ for 400 ms (default `holdMs` 300) and then press C, and the
-  microphone opens, the start sound plays and the orange indicator lights
-  before the recording is thrown away. A slow ⌘-click is worse: after
-  confirmation mouse input is ignored, so the recording runs on until ⌘ is
-  released and is then transcribed — normally silence, which ends without a
-  trace, but anything said meanwhile is written out (pasted, with the default
-  `output`).
+  `holdMs`. Hold ⌘ for 400 ms (default `holdMs` 300) and then press C or
+  click, and the microphone opens, the start sound plays and the orange
+  indicator lights before the recording is thrown away. A slow ⌘-scroll is
+  worse: after confirmation scrolling is ignored, so the recording runs on
+  until ⌘ is released and is then transcribed — normally silence, which ends
+  without a trace, but anything said meanwhile is written out (pasted, with the
+  default `output`). A modifier already down when the key goes down spoils the
+  press, except the other key of the same pair (left ⌘ while watching right ⌘):
+  both set the same flag, and czechator cannot tell them apart.
+- **Secure input is unverified.** While secure input is on (a password field
+  has focus, or Terminal's or iTerm's *Secure Keyboard Entry* is enabled),
+  macOS may hide key presses from czechator. A ⌘ shortcut on the dictation key
+  held past `holdMs` can then start a dictation — start sound, orange
+  indicator, then an empty, silent result. Nothing is pasted into a secure
+  field.
 - **The paste needs a focused text field.** A secure field, or a window with no
   focused field, gets nothing, and czechator cannot tell. With `both` or
   `clipboard` the text is still on the clipboard; with `cursor` it is not.
+- **The paste is ⌘ plus virtual key 9**, which is V on QWERTY and QWERTZ. On
+  Dvorak and other layouts that move V, key 9 is a different letter, and the
+  synthetic keystroke may do something other than paste there.
 - **`cursor` restores the clipboard only if nothing else was copied within
   300 ms.** The restore puts back every type that could be read as data; what
-  an app only promised to provide later, such as a file promise, is lost. A
-  clipboard-history tool sees the dictated text for those 300 ms, and an app
-  slower than that to read the clipboard would paste the restored content
+  an app only promised to provide later, such as a file promise, is lost. An
+  app slower than that to read the clipboard would paste the restored content
   instead.
+- **Clipboard-history tools may still record dictated text.** In `cursor` mode
+  the temporary copy is marked with the nspasteboard.org transient and
+  concealed types; a tool that honours them skips it, one that does not still
+  sees the text for those 300 ms. With `both` and `clipboard` the text is
+  deliberately unmarked — it stays on the clipboard for you, and lands in the
+  history like any copy.
 - **A comma before a removed filler can survive.** `Půjdu, ehm, zítra.` becomes
   `Půjdu, zítra.` — the comma may belong to the sentence (`Řekl, ehm, že
   přijde.` needs it), and the cleaner cannot tell which. `Ehm...` can leave
-  `..` behind.
+  `..` behind, and `To je hm-hm dobré.` becomes `To je - dobré.` — a lone `-`.
 - **A slow double tap on the dictation key becomes a dictation.** With both on
   the same key, a press between `holdMs` and `maxHoldMs` opens the microphone
   instead of counting as a tap; nothing enforces a gap between the two values.
 - **An audio device change during a hold** (AirPods connecting, say) can end
-  the recording early.
+  the recording early. czechator does not watch for it, so it is not reported
+  as a failure.
 - **Czech only, macOS 26 or newer, on-device Apple recogniser only.** The first
   use may have to download the Czech speech data, and dictation reports that
   it is downloading until it is done.
@@ -1005,11 +1033,11 @@ a mutation check stayed green when it should have gone red, and it is now pinned
 by a test that goes through the existential.
 
 What is still not covered is SwiftUI itself: that the right controls appear in
-the right sections is verified by review, not by tests. Neither is the real
-microphone, `DictationTranscriber`, or a paste into another application — those
-are checked by hand. ViewInspector would
+the right sections is verified by review, not by tests. ViewInspector would
 cover it but cannot be built here — it imports XCTest unconditionally, and
-Command Line Tools ship only Testing.framework.
+Command Line Tools ship only Testing.framework. Nor are the real microphone,
+`DictationTranscriber` or a paste into another application covered — those must
+be checked by hand.
 
 ## Versioning
 
