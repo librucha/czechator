@@ -99,10 +99,11 @@ typed yourself, which it leaves alone.
   and plain text, so pasting into Word keeps the formatting.
 - **Hold-to-dictate** (macOS 26+, off by default). Hold a modifier (right ⌘ by
   default), wait for the start sound, speak Czech, release. The microphone
-  opens only once the hold is confirmed, so a quick tap or a shortcut never
-  opens it.
-  Filler words are removed and the punctuation around them tidied; nothing
-  else in the transcript is changed, and nothing in it is checked.
+  opens only once the hold is confirmed, so a tap, or a shortcut whose second
+  key or click comes within `holdMs`, never opens it. Filler words are removed
+  and what they leave behind is tidied — commas, spaces, and the capital of the
+  word that now starts a sentence; nothing else in the transcript is changed,
+  and nothing in it is checked.
 - **Menu bar app** with run state, history and undo — click a history entry to
   put the original text back on the clipboard (for a dictation, the dictated
   text).
@@ -457,9 +458,14 @@ dictionary: []           # personal dictionary, default empty; rules change diac
 dictation:
   enabled: false           # true | false; needs macOS 26 and the app (no CLI)
   modifier: rightCommand   # rightCommand | leftCommand | rightOption | leftOption
-  holdMs: 300              # ms held before the microphone opens; 100–2000
+  holdMs: 300              # ms held before the microphone opens; 100–2000 — a value
+                           # outside is clamped, not refused (other bad values in
+                           # this section disable dictation)
   output: both             # cursor | clipboard | both
-  locale: cs-CZ            # the only language built and tested for
+  locale: cs-CZ            # a locale identifier (cs-CZ, en-US, …); only cs-CZ is
+                           # tested. One the system's recogniser does not support
+                           # makes every dictation fail with "nepodporuje jazyk";
+                           # an empty one disables dictation
   transcriber:
     kind: apple            # apple — on-device; the only value accepted so far
     # Planned, NOT available yet: an HTTP transcription service such as
@@ -676,15 +682,18 @@ It needs macOS 26 and the app; the CLI has no dictation.
 
 The microphone opens only after a confirmed hold. That is the point of the
 wait: a microphone opened on every press would light the orange indicator at
-every ⌘C and switch AirPods into their headset profile. A press shorter than
-`holdMs` or a shortcut therefore never opens it. The price is that you have to
-wait for the sound.
+every ⌘C and switch AirPods into their headset profile. A tap, or a shortcut
+whose second key or click comes within `holdMs`, therefore never opens it. The
+price is that you have to wait for the sound — and that a hesitant shortcut,
+one held longer than `holdMs` before its second key, does open it (see
+[Known limitations](#known-limitations)).
 
 - **Another key or modifier during the hold cancels it.** Before confirmation
   nothing has opened; after it the recording is thrown away, with no sound and
   nothing written. A mouse click or scroll before confirmation spoils the hold
-  the same way, so ⌘-click never opens the microphone; once recording, mouse
-  input is ignored, so you can scroll while you speak.
+  the same way, so a ⌘-click within `holdMs` never opens the microphone; once
+  recording, mouse input is ignored, so you can scroll while you speak — which
+  also means a slow ⌘-click does not stop the recording.
 - **A recording stops by itself after 5 minutes** — a safety net for a stuck
   key — and what was recorded is transcribed.
 - **Nothing recognised is not an error.** Silence, or nothing but fillers,
@@ -880,6 +889,15 @@ Dictation has limitations of its own:
   inside Czech speech often come out mangled.
 - **Speaking before the start sound loses the first syllables.** The
   microphone opens only after the hold is confirmed; the sound is the signal.
+- **A hesitant shortcut or ⌘-click on the dictation key opens the
+  microphone.** The hold is confirmed for any press still clean after
+  `holdMs`. Hold ⌘ for 400 ms (default `holdMs` 300) and then press C, and the
+  microphone opens, the start sound plays and the orange indicator lights
+  before the recording is thrown away. A slow ⌘-click is worse: after
+  confirmation mouse input is ignored, so the recording runs on until ⌘ is
+  released and is then transcribed — normally silence, which ends without a
+  trace, but anything said meanwhile is written out (pasted, with the default
+  `output`).
 - **The paste needs a focused text field.** A secure field, or a window with no
   focused field, gets nothing, and czechator cannot tell. With `both` or
   `clipboard` the text is still on the clipboard; with `cursor` it is not.
