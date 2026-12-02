@@ -225,3 +225,40 @@ private func loadedForm(_ mutate: (inout Config) -> Void = { _ in }) -> Settings
     form.removeDictionaryRow(id: form.dictionaryRows[0].id)
     #expect(form.resolvedConfig.dictionary.isEmpty)
 }
+
+// MARK: - Dictation
+
+@Test func fillersLoadOnePerLine() {
+    let form = loadedForm()
+    #expect(form.fillersText == "ehm\neh\nhm\nhmm\neee")
+}
+
+@Test func fillersBlankLinesAreDropped() {
+    var form = loadedForm()
+    form.fillersText = "ehm\n\n  hm \n"
+    #expect(form.resolvedConfig.dictation.fillers == ["ehm", "hm"])
+}
+
+@Test func brokenDictationShowsItsMessage() {
+    let form = loadedForm { $0.dictationIssue = .unknownTranscriber("x") }
+    #expect(form.dictationIssueMessage?.contains("x") == true)
+    #expect(!form.dictationControlsEnabled)
+    #expect(form.canSave)
+}
+
+@Test func replacingBrokenDictationClearsTheIssue() {
+    var form = loadedForm { $0.dictationIssue = .emptyLocale }
+    form.fillersText = "junk"
+    form.replaceBrokenDictation()
+    #expect(form.config.dictationIssue == nil)
+    #expect(form.config.dictation == .builtIn)
+    #expect(form.dictationIssueMessage == nil)
+    #expect(form.dictationControlsEnabled)
+    #expect(form.fillersText == "ehm\neh\nhm\nhmm\neee")
+}
+
+@Test func dictationControlsFollowPlatformSupport() {
+    var form = loadedForm()
+    form.dictationSupported = false
+    #expect(!form.dictationControlsEnabled)
+}

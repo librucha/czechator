@@ -26,6 +26,14 @@ struct SettingsFormState: Equatable {
     /// it would vanish under the cursor.
     var listText: [PatternList: String] = [:]
 
+    /// The dictation fillers as typed, one per line. Text for the same reason
+    /// as `listText`: a blank line being typed must not vanish under the cursor.
+    var fillersText: String = ""
+
+    /// Whether this macOS can dictate at all (Speech needs 26). Set by the
+    /// view from the model so the rule below stays testable.
+    var dictationSupported: Bool = true
+
     /// The name in the rename field, which is a draft until it is committed.
     ///
     /// Renaming on every keystroke would work — each intermediate name is
@@ -108,6 +116,7 @@ struct SettingsFormState: Equatable {
         for list in PatternList.allCases {
             listText[list] = Self.text(from: config[keyPath: list.keyPath])
         }
+        fillersText = Self.text(from: config.dictation.fillers)
         dictionaryRows = config.dictionary.map { DictionaryRow(from: $0.from, to: $0.to) }
         selectProfile(config.activeProfile)
     }
@@ -198,8 +207,29 @@ struct SettingsFormState: Equatable {
         for list in PatternList.allCases {
             resolved[keyPath: list.keyPath] = Self.items(from: listText[list] ?? "")
         }
+        resolved.dictation.fillers = Self.items(from: fillersText)
         resolved.dictionary = dictionaryRows.filter { !$0.isBlank }.map(\.rule)
         return resolved
+    }
+
+    // MARK: - Dictation
+
+    /// Why the hand-written `dictation` section is not in use, in Czech.
+    var dictationIssueMessage: String? {
+        config.dictationIssue.map { ErrorMessages.describe($0) }
+    }
+
+    /// A broken section is kept in the file untouched (saving skips it), so the
+    /// controls would edit something that is never written. They stay off until
+    /// the user explicitly replaces the section.
+    var dictationControlsEnabled: Bool {
+        config.dictationIssue == nil && dictationSupported
+    }
+
+    mutating func replaceBrokenDictation() {
+        config.dictation = .builtIn
+        config.dictationIssue = nil
+        fillersText = Self.text(from: DictationConfig.builtIn.fillers)
     }
 
     // MARK: - Profiles

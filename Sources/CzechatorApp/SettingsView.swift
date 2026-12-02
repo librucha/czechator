@@ -24,6 +24,8 @@ struct SettingsView: View {
                 .tabItem { Label("Pokročilé", systemImage: "gearshape.2") }
             dictionary
                 .tabItem { Label("Slovník", systemImage: "character.book.closed") }
+            dictation
+                .tabItem { Label("Diktování", systemImage: "mic") }
         }
         .safeAreaInset(edge: .bottom) { saveBar }
         .frame(minWidth: 520, minHeight: 520)
@@ -510,6 +512,61 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    // MARK: - Diktování
+
+    private var dictation: some View {
+        Form {
+            if !form.dictationSupported {
+                Section {
+                    Label(
+                        "Diktování vyžaduje macOS 26 nebo novější.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .foregroundStyle(.orange)
+                }
+            }
+            if let message = form.dictationIssueMessage {
+                Section {
+                    Label(message, systemImage: "xmark.circle")
+                        .foregroundStyle(.red)
+                    Button("Nahradit výchozím nastavením") { form.replaceBrokenDictation() }
+                }
+            }
+
+            Section("Diktování") {
+                Toggle("Zapnout diktování", isOn: $form.config.dictation.enabled)
+                Picker("Klávesa", selection: $form.config.dictation.modifier) {
+                    ForEach(ModifierKey.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Stepper(value: $form.config.dictation.holdMs, in: 100...2000, step: 50) {
+                    Text("Držet alespoň: \(form.config.dictation.holdMs) ms")
+                }
+                Picker("Výstup", selection: $form.config.dictation.output) {
+                    Text("Na místo kurzoru").tag(DictationOutput.cursor)
+                    Text("Jen do schránky").tag(DictationOutput.clipboard)
+                    Text("Na místo kurzoru i do schránky").tag(DictationOutput.both)
+                }
+                Toggle("Zvuk při začátku a konci", isOn: $form.config.dictation.sound)
+                Text("Jazyk: čeština (cs-CZ)")
+                    .foregroundStyle(.secondary)
+                Text("Přepis: \(form.config.dictation.transcriber.kind.label)")
+                    .foregroundStyle(.secondary)
+            }
+            .disabled(!form.dictationControlsEnabled)
+
+            Section("Slovní berličky") {
+                Text("Jedna na řádek. Z přepisu se odstraní, než se text vloží.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $form.fillersText)
+                    .font(.body.monospaced())
+                    .frame(minHeight: 80)
+            }
+            .disabled(!form.dictationControlsEnabled)
+        }
+        .formStyle(.grouped)
+    }
+
     private var saveBar: some View {
         HStack {
             if let problem = form.patternProblem ?? form.configProblem {
@@ -530,6 +587,11 @@ struct SettingsView: View {
 
     private func load() {
         form.load(from: model.currentConfig)
+        if #available(macOS 26, *) {
+            form.dictationSupported = true
+        } else {
+            form.dictationSupported = false
+        }
         keychainProblem = nil
     }
 
