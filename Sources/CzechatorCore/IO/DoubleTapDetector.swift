@@ -91,6 +91,13 @@ public struct DoubleTapDetector: Sendable {
         }
     }
 
+    /// Forgets any tap in progress. Used when another detector has taken over
+    /// the same key press (a hold), so a half-counted tap cannot pair up with a
+    /// later one.
+    public mutating func reset() {
+        state = .idle
+    }
+
     /// Marks the tap in progress as unusable without forgetting that the
     /// modifier is still physically down.
     private mutating func spoil() {

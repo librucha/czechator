@@ -253,3 +253,17 @@ private func fires(_ steps: [(DoubleTapEvent, TimeInterval)], into d: inout Doub
         ], into: &d)
     #expect(count == 0)
 }
+
+@Test func resetDropsAPendingTap() {
+    // The hold detector took over the press: a tap already counted must not
+    // combine with a later one into a double tap.
+    var d = detector()
+    var count = 0
+    func feed(_ e: DoubleTapEvent, _ t: TimeInterval) { if d.accept(e, at: t) { count += 1 } }
+    feed(.modifierPressed(.rightCommand), 0.0)
+    d.reset()
+    feed(.modifierReleased(.rightCommand), 0.4)
+    feed(.modifierPressed(.rightCommand), 0.5)
+    feed(.modifierReleased(.rightCommand), 0.55)
+    #expect(count == 0)
+}
