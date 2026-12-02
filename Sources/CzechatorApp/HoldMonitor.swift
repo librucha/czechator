@@ -31,6 +31,8 @@ final class HoldMonitor: DictationTrigger {
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var confirmation: DispatchWorkItem?
+    /// Between `.began` and `.ended`/`.cancelled`: a dictation is running.
+    private var holding = false
     private var onBegin: (@MainActor () -> Void)?
     private var onEnd: (@MainActor () -> Void)?
     private var onCancel: (@MainActor () -> Void)?
@@ -51,6 +53,7 @@ final class HoldMonitor: DictationTrigger {
             throw DoubleTapMonitor.MonitorError.accessibilityDenied
         }
         detector = HoldDetector(modifier: modifier, holdMs: holdMs)
+        holding = false
         self.onBegin = onBegin
         self.onEnd = onEnd
         self.onCancel = onCancel
@@ -78,13 +81,15 @@ final class HoldMonitor: DictationTrigger {
         localMonitor = nil
         confirmation?.cancel()
         confirmation = nil
+        holding = false
         onBegin = nil
         onEnd = nil
         onCancel = nil
     }
 
     private func handle(_ event: NSEvent) {
-        guard let translated = Self.translate(event, watching: modifier) else { return }
+        guard let translated = Self.translate(event, watching: modifier, holding: holding)
+        else { return }
         let action = detector.accept(translated, at: event.timestamp)
         if debug, let action {
             Self.log.notice(
@@ -93,22 +98,33 @@ final class HoldMonitor: DictationTrigger {
         }
         switch action {
         case .armed(let confirmAt): scheduleConfirmation(at: confirmAt)
-        case .began: onBegin?()
-        case .ended: onEnd?()
-        case .cancelled: onCancel?()
+        case .began:
+            holding = true
+            onBegin?()
+        case .ended:
+            holding = false
+            onEnd?()
+        case .cancelled:
+            holding = false
+            onCancel?()
         case nil: break
         }
     }
 
-    /// The double tap's translation, plus mouse input counted as another key.
+    /// The double tap's translation, plus mouse input. Before the hold is
+    /// confirmed a click or scroll counts as another key, so a cmd-click or
+    /// cmd-scroll never opens the microphone. Once dictation runs it is
+    /// dropped: scrolling while speaking must not throw the recording away.
+    /// Keys and modifiers cancel either way.
+    ///
     /// Kept here rather than in `DoubleTapMonitor.translate`, whose monitors
     /// never see mouse events and whose behaviour must not change.
-    nonisolated static func translate(_ event: NSEvent, watching modifier: ModifierKey)
-        -> DoubleTapEvent?
-    {
+    nonisolated static func translate(
+        _ event: NSEvent, watching modifier: ModifierKey, holding: Bool
+    ) -> DoubleTapEvent? {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
-            return .otherKeyDown
+            return holding ? nil : .otherKeyDown
         default:
             return DoubleTapMonitor.translate(event, watching: modifier)
         }
@@ -135,6 +151,7 @@ final class HoldMonitor: DictationTrigger {
         let now = max(ProcessInfo.processInfo.systemUptime, confirmAt)
         if detector.confirm(at: now) == .began {
             if debug { Self.log.notice("hold confirmed → began") }
+            holding = true
             onBegin?()
         }
     }
