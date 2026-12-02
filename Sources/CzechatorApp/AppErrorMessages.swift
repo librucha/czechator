@@ -8,6 +8,19 @@ import CzechatorCore
 /// dead end the trigger rework was meant to remove.
 enum AppErrorMessages {
 
+    static let dictationAccessibilityRequired =
+        "Diktování potřebuje oprávnění Zpřístupnění (Accessibility), "
+        + "aby poznalo držení klávesy. Bez něj se nespustí."
+
+    static let dictationPermissionsDenied =
+        "Diktování nemá přístup k mikrofonu nebo k rozpoznávání řeči. Povolte je "
+        + "v Nastavení systému › Soukromí a zabezpečení › Mikrofon "
+        + "a › Rozpoznávání řeči."
+
+    static let dictationPreparationFailed =
+        "Jazyková data pro diktování se nepodařilo připravit. "
+        + "Zkusí se to znovu při dalším diktování."
+
     static func describe(_ error: any Error) -> String {
         switch error {
         case let error as HotKeyManager.HotKeyError:

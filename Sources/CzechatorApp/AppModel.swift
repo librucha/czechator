@@ -5,6 +5,8 @@ import SwiftUI
 
 enum RunState: Equatable {
     case idle
+    /// A dictation is opening the microphone or recording.
+    case recording
     case working
     case failed(String)
 }
@@ -25,8 +27,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var state: RunState = .idle
     @Published private(set) var history: [HistoryEntry] = []
     @Published private(set) var startupProblem: String?
-    /// The double-tap trigger is selected but cannot run without the permission.
+    /// The double-tap trigger or dictation is selected but cannot run without
+    /// the permission.
     @Published private(set) var needsAccessibility = false
+    /// Why dictation is not running although it may be wanted. Kept apart from
+    /// `startupProblem`, which belongs to the correction.
+    @Published private(set) var dictationProblem: String?
 
     private var started = false
     private var config: Config = .builtIn
@@ -41,6 +47,23 @@ final class AppModel: ObservableObject {
     private var hasAskedForAccessibility = false
     private let makeTrigger: @MainActor (TriggerPlan) -> any Trigger
     private var trigger: (any Trigger)?
+    private let makeDictationTrigger: @MainActor (ModifierKey, Int) -> any DictationTrigger
+    private let makeDictation:
+        @MainActor (
+            DictationConfig, @escaping @MainActor (DictationPhase) -> Void,
+            @escaping @MainActor (DictationOutcome) -> Void
+        ) throws -> DictationController
+    private let dictationSupported: @MainActor () -> Bool
+    /// Both the microphone and speech recognition granted.
+    private let dictationPermissions: @MainActor () -> Bool
+    private let requestDictationPermissions: @MainActor () async -> Bool
+    private var dictationTrigger: (any DictationTrigger)?
+    private var dictation: DictationController?
+    /// The language-data preparation of the current controller, while it runs.
+    private var preparation: Task<Void, Never>?
+    /// The `dictationProblem` the preparation put there, so that a later
+    /// success clears only its own message.
+    private var preparationProblem: String?
     private let notifications = NotificationCenterBridge()
     private let source = PasteboardSource()
     private let sink = PasteboardSink()
@@ -56,13 +79,35 @@ final class AppModel: ObservableObject {
         openAccessibilitySettings: @escaping @MainActor () -> Void = {
             AccessibilityPermission.openSystemSettings()
         },
-        makeTrigger: @escaping @MainActor (TriggerPlan) -> any Trigger = makeLiveTrigger
+        makeTrigger: @escaping @MainActor (TriggerPlan) -> any Trigger = makeLiveTrigger,
+        makeDictationTrigger: @escaping @MainActor (ModifierKey, Int) -> any DictationTrigger = {
+            HoldMonitor(modifier: $0, holdMs: $1, debug: false)
+        },
+        makeDictation:
+            @escaping @MainActor (
+                DictationConfig, @escaping @MainActor (DictationPhase) -> Void,
+                @escaping @MainActor (DictationOutcome) -> Void
+            ) throws -> DictationController = makeLiveDictation,
+        dictationSupported: @escaping @MainActor () -> Bool = {
+            if #available(macOS 26, *) { true } else { false }
+        },
+        dictationPermissions: @escaping @MainActor () -> Bool = {
+            DictationPermissions.microphone == .granted && DictationPermissions.speech == .granted
+        },
+        requestDictationPermissions: @escaping @MainActor () async -> Bool = {
+            await DictationPermissions.request()
+        }
     ) {
         self.store = store
         self.accessibilityGranted = accessibilityGranted
         self.requestAccessibility = requestAccessibility
         self.openAccessibilitySettings = openAccessibilitySettings
         self.makeTrigger = makeTrigger
+        self.makeDictationTrigger = makeDictationTrigger
+        self.makeDictation = makeDictation
+        self.dictationSupported = dictationSupported
+        self.dictationPermissions = dictationPermissions
+        self.requestDictationPermissions = requestDictationPermissions
         observeSystemEvents()
     }
 
@@ -106,6 +151,7 @@ final class AppModel: ObservableObject {
     var iconName: String {
         switch state {
         case .idle: return "textformat.abc.dottedunderline"
+        case .recording: return "mic.fill"
         case .working: return "hourglass"
         case .failed: return "exclamationmark.triangle.fill"
         }
@@ -130,11 +176,24 @@ final class AppModel: ObservableObject {
         reload()
     }
 
-    /// Re-reads the config and re-installs the trigger. Called at launch and
+    /// Re-reads the config and re-installs both triggers. Called at launch and
     /// after the settings window saves.
+    ///
+    /// Dictation comes second and never throws: whatever goes wrong with it,
+    /// the correction is already installed.
     func reload() {
         do {
             config = try store.load()
+        } catch {
+            startupProblem = AppErrorMessages.describe(error)
+            return
+        }
+        installCorrectionTrigger()
+        setUpDictation()
+    }
+
+    private func installCorrectionTrigger() {
+        do {
             trigger?.stop()
             trigger = nil
             needsAccessibility = false
@@ -184,8 +243,16 @@ final class AppModel: ObservableObject {
     /// Re-installs the trigger when the permission has appeared or vanished
     /// since the last check — it can be revoked in System Settings while the
     /// app runs, and opening the menu is the cheapest place to notice.
+    ///
+    /// The same moments pick up dictation permissions granted in System
+    /// Settings after a save reported them denied.
     func refreshAccessibilityState() {
-        guard config.trigger.kind == .doubleTap else { return }
+        if dictationProblem == AppErrorMessages.dictationPermissionsDenied,
+            dictationPermissions()
+        {
+            dictationProblem = nil
+        }
+        guard config.trigger.kind == .doubleTap || dictationWatchesKeys else { return }
         if accessibilityGranted() == needsAccessibility { reload() }
     }
 
@@ -201,7 +268,7 @@ final class AppModel: ObservableObject {
     }
 
     func run() {
-        guard state != .working else { return }
+        guard state != .working, state != .recording else { return }
         state = .working
 
         Task { @MainActor in
@@ -298,8 +365,171 @@ final class AppModel: ObservableObject {
             // button alone, they would have to go looking for something they do
             // not yet know exists.
             if needsAccessibility { grantAccessibility() }
+            askForDictationPermissions()
         } catch {
             startupProblem = AppErrorMessages.describe(error)
+        }
+    }
+
+    /// Same reasoning as Accessibility: the save that switched dictation on is
+    /// when the dialogs make sense. A permission already denied shows no
+    /// dialog, only System Settings can change it — so the menu says where.
+    private func askForDictationPermissions() {
+        guard dictationWatchesKeys, !dictationPermissions() else { return }
+        Task {
+            guard await !requestDictationPermissions() else { return }
+            // An Accessibility problem keeps its place: it comes with the
+            // button that fixes it.
+            if dictationProblem == nil {
+                dictationProblem = AppErrorMessages.dictationPermissionsDenied
+            }
+        }
+    }
+
+    // MARK: - Dictation
+
+    /// Dictation is wanted and could run on this system, so it needs to see
+    /// key presses.
+    private var dictationWatchesKeys: Bool {
+        config.dictationIssue == nil && config.dictation.enabled && dictationSupported()
+    }
+
+    private func setUpDictation() {
+        // `stop()` during a hold calls nothing back, so the recording has to be
+        // ended here or the microphone stays open until the duration cap.
+        dictationTrigger?.stop()
+        dictationTrigger = nil
+        dictation?.cancel()
+        dictation = nil
+        preparation = nil
+        preparationProblem = nil
+        dictationProblem = nil
+
+        if let issue = config.dictationIssue {
+            dictationProblem = ErrorMessages.describe(issue)
+            return
+        }
+        guard config.dictation.enabled else { return }
+        guard dictationSupported() else {
+            dictationProblem = ErrorMessages.describe(TranscriptionFailure.unsupportedSystem)
+            return
+        }
+        guard accessibilityGranted() else {
+            needsAccessibility = true
+            dictationProblem = AppErrorMessages.dictationAccessibilityRequired
+            return
+        }
+
+        let controller: DictationController
+        do {
+            controller = try makeDictation(
+                config.dictation,
+                { [weak self] in self?.dictationPhaseChanged($0) },
+                { [weak self] in self?.dictationEnded($0) })
+        } catch {
+            dictationProblem = AppErrorMessages.describe(error)
+            return
+        }
+
+        let trigger = makeDictationTrigger(config.dictation.modifier, config.dictation.holdMs)
+        do {
+            try trigger.start(
+                onBegin: { [weak self] in self?.dictationHoldBegan() },
+                onEnd: { [weak self] in self?.dictation?.end() },
+                onCancel: { [weak self] in self?.dictation?.cancel() })
+        } catch DoubleTapMonitor.MonitorError.accessibilityDenied {
+            needsAccessibility = true
+            dictationProblem = AppErrorMessages.dictationAccessibilityRequired
+            return
+        } catch {
+            dictationProblem = AppErrorMessages.describe(error)
+            return
+        }
+        dictation = controller
+        dictationTrigger = trigger
+        prepare(controller)
+    }
+
+    private func dictationHoldBegan() {
+        // Whatever happens next, this press is a hold: its release must not
+        // complete a double tap.
+        trigger?.cancelPending()
+        // `.failed` only waits for acknowledgement; like `run()`, it does not
+        // block the next attempt.
+        guard state != .working, state != .recording else { return }
+        dictation?.begin()
+    }
+
+    /// Installs the language data in the background; dictation is installed
+    /// meanwhile and a hold during the download reports it.
+    private func prepare(_ controller: DictationController) {
+        preparation = Task { [weak self] in
+            let problem: String?
+            do {
+                try await controller.prepare()
+                problem = nil
+            } catch let failure as TranscriptionFailure where failure != .recognitionFailed {
+                problem = ErrorMessages.describe(failure)
+            } catch {
+                problem = AppErrorMessages.dictationPreparationFailed
+            }
+            guard let self, self.dictation === controller else { return }
+            self.preparation = nil
+            if let problem {
+                if self.dictationProblem == nil || self.dictationProblem == self.preparationProblem
+                {
+                    self.dictationProblem = problem
+                    self.preparationProblem = problem
+                }
+            } else if let previous = self.preparationProblem {
+                if self.dictationProblem == previous { self.dictationProblem = nil }
+                self.preparationProblem = nil
+            }
+        }
+    }
+
+    /// Drives the icon. The outcome may arrive before or after `.idle`, so the
+    /// two callbacks split the work: the phase owns the state, the outcome
+    /// owns history and notifications — except a failure, which leaves the
+    /// state at `.failed` for `.idle` to respect.
+    private func dictationPhaseChanged(_ phase: DictationPhase) {
+        switch phase {
+        case .starting, .recording:
+            state = .recording
+        case .finishing:
+            state = .working
+        case .idle:
+            // A controller replaced during `.finishing` still reports its end;
+            // it must not reset a dictation the new one is running.
+            guard (dictation?.phase ?? .idle) == .idle else { return }
+            if case .failed = state { return }
+            state = .idle
+        }
+    }
+
+    private func dictationEnded(_ outcome: DictationOutcome) {
+        switch outcome {
+        case .text(let text):
+            record(
+                HistoryEntry(
+                    preview: preview(of: text), originalText: text, succeeded: true,
+                    detail: nil))
+        case .cancelled:
+            // A mistake or an empty recording: no trace on purpose.
+            break
+        case .failed(let failure):
+            let message = ErrorMessages.describe(failure)
+            state = .failed(message)
+            record(
+                HistoryEntry(
+                    preview: preview(of: message), originalText: "",
+                    succeeded: false, detail: message))
+            notifications.post(title: "Czechator", body: message)
+            // The language data went missing since launch, or the first
+            // download failed: start it again, so "downloading" is true.
+            if failure == .assetsInstalling, preparation == nil, let dictation {
+                prepare(dictation)
+            }
         }
     }
 
@@ -315,4 +545,24 @@ final class AppModel: ObservableObject {
         let single = text.replacingOccurrences(of: "\n", with: " ")
         return single.count <= 40 ? single : String(single.prefix(40)) + "…"
     }
+}
+
+/// The real dictation: the configured transcriber, the microphone, the general
+/// pasteboard and a synthetic Cmd+V.
+@MainActor
+func makeLiveDictation(
+    _ config: DictationConfig,
+    onPhase: @escaping @MainActor (DictationPhase) -> Void,
+    onOutcome: @escaping @MainActor (DictationOutcome) -> Void
+) throws -> DictationController {
+    DictationController(
+        provider: try makeTranscriber(config.transcriber),
+        capture: MicrophoneCapture(),
+        output: DictationOutputWriter(pasteboard: LivePasteboard(), keystroke: CGEventPaste()),
+        finisher: DictationFinisher(cleaner: FillerCleaner(fillers: config.fillers)),
+        locale: Locale(identifier: config.locale),
+        mode: config.output,
+        sounds: config.sound ? SystemDictationSounds() : nil,
+        onPhase: onPhase,
+        onOutcome: onOutcome)
 }

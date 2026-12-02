@@ -77,6 +77,13 @@ final class DictationController {
         self.onOutcome = onOutcome
     }
 
+    /// Checks the locale and installs its language data ahead of the first
+    /// hold. The provider stays private; this is the one thing the app needs
+    /// from it outside a hold.
+    func prepare() async throws {
+        try await provider.prepare(locale: locale)
+    }
+
     /// A confirmed hold. Ignored unless idle.
     func begin() {
         guard phase == .idle else { return }

@@ -46,7 +46,8 @@ private func showAbout() {
     NSApplication.shared.orderFrontStandardAboutPanel(
         options: [
             .credits: NSAttributedString(
-                string: "Doplňuje českou diakritiku do obsahu schránky.\n"
+                string: "Pomocník s češtinou: doplňuje diakritiku ve schránce "
+                    + "a přepisuje diktování.\n"
                     + "github.com/librucha/czechator",
                 attributes: [.font: NSFont.systemFont(ofSize: 11)])
         ])
@@ -61,9 +62,10 @@ struct MenuContent: View {
         Group {
             Button("Doplnit diakritiku") { model.run() }
 
-            if let problem = model.startupProblem {
+            if model.startupProblem != nil || model.dictationProblem != nil {
                 Divider()
-                Text(problem)
+                if let problem = model.startupProblem { Text(problem) }
+                if let problem = model.dictationProblem { Text(problem) }
                 if model.needsAccessibility {
                     Button("Udělit oprávnění…") { model.grantAccessibility() }
                 }

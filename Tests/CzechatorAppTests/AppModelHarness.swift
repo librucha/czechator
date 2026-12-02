@@ -8,6 +8,7 @@ import Foundation
 final class SpyTrigger: Trigger {
     private(set) var startCount = 0
     private(set) var stopCount = 0
+    private(set) var cancelPendingCount = 0
     var failToStart: (any Error)?
 
     func start(_ action: @escaping @MainActor () -> Void) throws {
@@ -16,6 +17,49 @@ final class SpyTrigger: Trigger {
     }
 
     func stop() { stopCount += 1 }
+
+    func cancelPending() { cancelPendingCount += 1 }
+}
+
+/// A hold trigger the test fires by hand. Like `HoldMonitor`, `stop()` drops
+/// the callbacks without calling any of them.
+@MainActor
+final class SpyDictationTrigger: DictationTrigger {
+    let modifier: ModifierKey
+    let holdMs: Int
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+    var failToStart: (any Error)?
+    private var onBegin: (@MainActor () -> Void)?
+    private var onEnd: (@MainActor () -> Void)?
+    private var onCancel: (@MainActor () -> Void)?
+
+    init(modifier: ModifierKey, holdMs: Int) {
+        self.modifier = modifier
+        self.holdMs = holdMs
+    }
+
+    func start(
+        onBegin: @escaping @MainActor () -> Void, onEnd: @escaping @MainActor () -> Void,
+        onCancel: @escaping @MainActor () -> Void
+    ) throws {
+        if let failToStart { throw failToStart }
+        startCount += 1
+        self.onBegin = onBegin
+        self.onEnd = onEnd
+        self.onCancel = onCancel
+    }
+
+    func stop() {
+        stopCount += 1
+        onBegin = nil
+        onEnd = nil
+        onCancel = nil
+    }
+
+    func hold() { onBegin?() }
+    func release() { onEnd?() }
+    func interrupt() { onCancel?() }
 }
 
 /// An `AppModel` wired to a throwaway config file, a permission the test owns,
@@ -29,6 +73,21 @@ final class Harness {
     var nextFailure: (any Error)?
     private(set) var permissionRequests = 0
     private(set) var settingsOpened = 0
+
+    // Dictation: a real `DictationController` over fakes, so the model is
+    // exercised through the same callbacks the app gets.
+    var dictationSupported = true
+    var dictationPermitted = true
+    /// What the permission dialog answers.
+    var dictationPermissionAnswer = true
+    var transcript: Result<String, any Error> = .success("Ahoj.")
+    var startError: (any Error)?
+    var prepareError: (any Error)?
+    private(set) var dictationPermissionRequests = 0
+    private(set) var dictationTriggers: [SpyDictationTrigger] = []
+    private(set) var providers: [FakeSpeechToTextProvider] = []
+    private(set) var captures: [FakeCapture] = []
+    let board = FakePasteboard(initial: "stare")
 
     init(_ yaml: String) throws {
         url = FileManager.default.temporaryDirectory
@@ -51,7 +110,49 @@ final class Harness {
                 spy.failToStart = self.nextFailure
                 self.triggers.append(spy)
                 return spy
+            },
+            makeDictationTrigger: { [unowned self] modifier, holdMs in
+                let spy = SpyDictationTrigger(modifier: modifier, holdMs: holdMs)
+                self.dictationTriggers.append(spy)
+                return spy
+            },
+            makeDictation: { [unowned self] config, onPhase, onOutcome in
+                let provider = FakeSpeechToTextProvider(
+                    session: FakeTranscriptionSession(result: self.transcript))
+                provider.startError = self.startError
+                provider.prepareError = self.prepareError
+                self.providers.append(provider)
+                let capture = FakeCapture(log: EventLog())
+                self.captures.append(capture)
+                return DictationController(
+                    provider: provider,
+                    capture: capture,
+                    output: DictationOutputWriter(
+                        pasteboard: self.board, keystroke: SpyKeystroke(), restoreDelay: .zero),
+                    finisher: DictationFinisher(cleaner: FillerCleaner(fillers: config.fillers)),
+                    locale: Locale(identifier: config.locale),
+                    mode: config.output,
+                    sounds: nil,
+                    onPhase: onPhase,
+                    onOutcome: onOutcome)
+            },
+            dictationSupported: { [unowned self] in self.dictationSupported },
+            dictationPermissions: { [unowned self] in self.dictationPermitted },
+            requestDictationPermissions: { [weak self] in
+                guard let self else { return false }
+                self.dictationPermissionRequests += 1
+                return self.dictationPermissionAnswer
             })
+    }
+
+    /// Polls instead of sleeping a fixed time; false after `timeout`.
+    func waitUntil(timeout: Duration = .seconds(2), _ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        return true
     }
 
     /// A model that has already read the config, the way the app is by the time
@@ -72,6 +173,8 @@ final class Harness {
         try ConfigStore(url: url).load()
     }
 }
+
+let dictationOn = "\ndictation:\n  enabled: true\n"
 
 let baseConfig = """
     activeProfile: local
