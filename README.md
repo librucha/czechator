@@ -1,17 +1,31 @@
 # Czechator
 
-Restores Czech diacritics in whatever is on your clipboard — press a hotkey,
-paste the fixed text.
+A Czech helper on the Mac. It does two things, and they make very different
+promises:
+
+- **Diacritics correction.** Restores Czech diacritics in whatever is on your
+  clipboard — press a hotkey, paste the fixed text. Checked before anything is
+  written.
+- **Dictation.** Hold a key, speak Czech, release: the transcript is pasted at
+  the cursor, left on the clipboard, or both. Off by default, macOS 26 or
+  newer, app only. Nothing checks it.
 
 Czech text typed without diacritics ("Prilis zlutoucky kun" instead of "Příliš
 žluťoučký kůň") is everywhere: chat messages, commit messages, notes written on
 a foreign keyboard. Czechator sends that text to a language model and puts the
 corrected version back on your clipboard.
 
-The point of the tool is what it does **not** touch. If the clipboard holds
-JSON, XML or HTML, only the text nodes are corrected — keys, tags, attributes,
-indentation and formatting come back byte-for-byte identical. And, with
-verification on, nothing is written back at all unless it passes.
+The point of the correction is what it does **not** touch. If the clipboard
+holds JSON, XML or HTML, only the text nodes are corrected — keys, tags,
+attributes, indentation and formatting come back byte-for-byte identical. And,
+with verification on, nothing is written back at all unless it passes.
+
+Dictation has none of those guarantees. It writes what macOS's on-device
+recogniser heard, punctuation included; the one thing czechator does to the
+transcript is remove the filler words you list (`ehm`, `hm`, …) and tidy the
+commas, spaces and capitals they leave behind. No language model sees it, so
+nothing rewords it — and nothing verifies it either. See
+[Dictation](#dictation).
 
 ```
 $ echo 'Prilis zlutoucky kun upel dabelske ody.' | czechator fix -
@@ -21,7 +35,10 @@ $ echo '{"popis":"Vcera jsem koupil novy pocitac.","id":"abc"}' | czechator fix 
 {"popis":"Včera jsem koupil nový počítač.","id":"abc"}
 ```
 
-## How it protects your text
+## How the correction protects your text
+
+Everything in this section is about the diacritics correction. Dictation goes
+through none of it.
 
 A language model asked to "fix the diacritics" will happily do more than that.
 During development `gemma3:4b` turned *"schůzka se koná v úterý"* into *"schůzka
@@ -46,8 +63,9 @@ weaker guarantee — it bounds how much was rewritten, it does not prove that
 nothing was. Every shipped profile stays strict; relaxing it is a deliberate
 choice per profile.
 
-**With verification on, when Czechator cannot do the job safely it does nothing
-at all and tells you why** — your clipboard is never left worse than it was.
+**With verification on, when the correction cannot do the job safely it does
+nothing at all and tells you why** — a correction never leaves your clipboard
+worse than it was.
 
 A profile can also switch verification off entirely. That is a different thing
 from relaxing the budget: it removes the check altogether, so whatever the
@@ -64,19 +82,30 @@ typed yourself, which it leaves alone.
 
 ## Features
 
-- **Two ways to trigger it** — a global hotkey (`Cmd+Ctrl+D` by default), or
-  a double tap of the right ⌘ that takes no shortcut away from anything.
+- **Two ways to trigger a correction** — a global hotkey (`Cmd+Ctrl+D` by
+  default), or a double tap of the right ⌘ that takes no shortcut away from
+  anything.
 - **Structure-aware.** Plain text, Markdown, JSON, XML and HTML. In structured
   formats only text nodes are corrected; the document is reassembled from the
   original bytes around them.
-- **Verification before every write.** With it on, nothing unverified reaches
-  the clipboard. A profile can switch it off, deliberately and per profile.
-- **Local first.** Runs against [Ollama](https://ollama.com) on your machine, so
-  the clipboard never leaves it. Any OpenAI-compatible API works too.
+- **Verification before every correction is written.** With it on, nothing
+  unverified from the model reaches the clipboard. A profile can switch it off,
+  deliberately and per profile.
+- **Local first.** The correction runs against [Ollama](https://ollama.com) on
+  your machine, so the clipboard never leaves it. Any OpenAI-compatible API
+  works too. Dictation uses Apple's on-device recogniser; there is no server
+  option for it yet.
 - **Rich clipboard preserved.** An HTML clipboard is written back as both HTML
   and plain text, so pasting into Word keeps the formatting.
+- **Hold-to-dictate** (macOS 26+, off by default). Hold a modifier (right ⌘ by
+  default), wait for the start sound, speak Czech, release. The microphone
+  opens only once the hold is confirmed, so a quick tap or a shortcut never
+  opens it.
+  Filler words are removed and the punctuation around them tidied; nothing
+  else in the transcript is changed, and nothing in it is checked.
 - **Menu bar app** with run state, history and undo — click a history entry to
-  put the original text back on the clipboard.
+  put the original text back on the clipboard (for a dictation, the dictated
+  text).
 - **Personal dictionary.** Terms the model keeps getting wrong — `google docs`
   turned into `google dočš`, a name without its accents — are written once in
   the settings and fixed wherever the model gets them wrong. Rules change
@@ -90,17 +119,26 @@ typed yourself, which it leaves alone.
 
 ### Not in scope
 
-Czechator never translates, never reformats, never reorders and never swaps a
-word for a synonym — in any mode. By default it adds accents and nothing else;
-a profile can additionally allow typos, punctuation and capitalization to be
-fixed, bounded per word. See [Correction modes](#correction-modes).
+The correction never translates, never reformats, never reorders and never
+swaps a word for a synonym — in any mode. By default it adds accents and nothing
+else; a profile can additionally allow typos, punctuation and capitalization to
+be fixed, bounded per word. See [Correction modes](#correction-modes).
+
+Dictation does not fix slips of the tongue, does not smooth the wording, and no
+language model touches the transcript: apart from removing the fillers you
+list and tidying up after them, it is written as recognised. It is Czech only
+and app only — the CLI has no dictation — and Apple's recogniser is the only
+transcriber so far.
 
 ## Requirements
 
-- macOS 14 or newer
+- macOS 14 or newer for the diacritics correction; macOS 26 or newer for
+  dictation (on older systems the dictation tab of the settings is disabled
+  and says why — the correction is unaffected)
 - Swift 6.0 toolchain (Xcode or just the Command Line Tools — `xcode-select
   --install`)
-- [Ollama](https://ollama.com) with a small instruct model
+- [Ollama](https://ollama.com) with a small instruct model (for the correction;
+  dictation does not use it)
 
 ## Install from source
 
@@ -117,11 +155,14 @@ the menu bar. macOS will ask once for permission to show notifications.
 
 Copy some Czech text without diacritics, press `Cmd+Ctrl+D`, and paste.
 
+Dictation starts switched off; turn it on in the **Diktování** tab of the
+settings — see [Dictation](#dictation).
+
 Without a signing certificate the build is ad-hoc signed, and macOS then sees a
 different application on every build. `make install` clears the app's
 Accessibility record for you in that case, because the stale one would otherwise
 sit in the list looking granted while pointing at a binary that no longer exists
-— the double tap would then do nothing at all, silently. Run
+— the double tap and dictation would then do nothing at all, silently. Run
 `make reset-accessibility` on its own if you ever need to.
 
 With a Developer ID certificate in your keychain the signature stops changing,
@@ -193,7 +234,7 @@ to change before handing the `.app` to someone else.
 
 ```bash
 make build     # both targets
-make test      # 516 tests
+make test      # 551 tests
 make icon      # build/Czechator.icns from img/exports/AppIcon.appiconset
 make app       # build/Czechator.app
 make fixtures  # regenerate the embedded fixtures after editing Fixtures/
@@ -335,7 +376,8 @@ deliberation and turn a keystroke into a half-minute wait.
 
 Written to `~/.config/czechator/config.yaml` on first launch, with every default
 spelled out so the rules can be edited without reading the source. Unknown keys
-you add by hand survive being saved from the settings window.
+you add by hand survive being saved from the settings window, and so does a
+`dictation:` section the app could not read (see [Dictation](#dictation)).
 
 ```yaml
 activeProfile: local
@@ -411,6 +453,24 @@ dictionary: []           # personal dictionary, default empty; rules change diac
 #     to: google docs    # the same text twice protects a term from added accents
 #   - from: Ahmadinezad
 #     to: Ahmadínežád
+
+dictation:
+  enabled: false           # true | false; needs macOS 26 and the app (no CLI)
+  modifier: rightCommand   # rightCommand | leftCommand | rightOption | leftOption
+  holdMs: 300              # ms held before the microphone opens; 100–2000
+  output: both             # cursor | clipboard | both
+  locale: cs-CZ            # the only language built and tested for
+  transcriber:
+    kind: apple            # apple — on-device; the only value accepted so far
+    # Planned, NOT available yet: an HTTP transcription service such as
+    # whisper.cpp's whisper-server. Any kind other than apple is refused today,
+    # which disables dictation (and nothing else) until it is fixed.
+    # kind: openai-compat
+    # endpoint: http://localhost:8080
+    # model: large-v3-turbo
+    # timeoutSeconds: 30
+  fillers: [ehm, eh, hm, hmm, eee]   # words or phrases, case and accents ignored
+  sound: true              # true | false — start (Tink) and end (Pop) sounds
 ```
 
 ### Correction modes
@@ -545,7 +605,9 @@ switcher.
 
 **A double tap of a modifier key** steals nothing, because a single press passes
 straight through. Tap right ⌘ twice and the clipboard gets fixed; press it once
-and it behaves exactly as it always did.
+and it behaves exactly as it always did. (With dictation on the same key, a
+press held on its own past `holdMs` starts a dictation — see
+[Dictation](#dictation).)
 
 ```yaml
 trigger:
@@ -585,13 +647,117 @@ by Finder never sees an environment you set in a shell, which is why the config
 key is the one that works in the normal case.
 
 It costs the Accessibility permission, which is why `combination` stays the
-default. Choose the double tap and save, and macOS asks there and then — its
-own dialog, where you accept or decline. Nothing asks at any other time: not on
-launch, not on opening the settings window. If you decline, the menu keeps a
-button that opens the Accessibility pane, since macOS shows that dialog only
-once per application.
+default. Choose the double tap (or switch dictation on) and save, and macOS
+asks there and then — its own dialog, where you accept or decline. The
+Accessibility dialog appears at no other time: not on launch, not on opening the
+settings window. Dictation's microphone and speech-recognition dialogs follow a
+rule of their own, described under [Dictation](#dictation). If you decline, the
+menu keeps a button that opens the Accessibility pane, since macOS shows that
+dialog only once per application.
 There is no silent fallback: if the permission is missing, the menu says so and
 nothing is registered, rather than quietly going back to stealing a combination.
+
+### Dictation
+
+Hold a modifier key, wait for the start sound, speak, release — the transcript
+lands where `output` says. It is off by default: switch it on in the
+**Diktování** tab of the settings, or with `enabled: true` under `dictation:`.
+It needs macOS 26 and the app; the CLI has no dictation.
+
+1. **Press and hold** the key (right ⌘ by default). Nothing opens yet.
+2. **After `holdMs`** (300 ms) with no other key, modifier, click or scroll, the
+   hold is confirmed: the microphone opens, the start sound plays (*Tink*) and
+   the menu bar icon turns into a microphone. **Speak now** — anything said
+   before the sound is not recorded.
+3. **Release.** Recording stops, the icon shows an hourglass while the
+   transcript is finished, fillers are removed, the text is written out and the
+   end sound plays (*Pop*). `sound: false` silences both sounds; the icon shows
+   the state either way.
+
+The microphone opens only after a confirmed hold. That is the point of the
+wait: a microphone opened on every press would light the orange indicator at
+every ⌘C and switch AirPods into their headset profile. A press shorter than
+`holdMs` or a shortcut therefore never opens it. The price is that you have to
+wait for the sound.
+
+- **Another key or modifier during the hold cancels it.** Before confirmation
+  nothing has opened; after it the recording is thrown away, with no sound and
+  nothing written. A mouse click or scroll before confirmation spoils the hold
+  the same way, so ⌘-click never opens the microphone; once recording, mouse
+  input is ignored, so you can scroll while you speak.
+- **A recording stops by itself after 5 minutes** — a safety net for a stuck
+  key — and what was recorded is transcribed.
+- **Nothing recognised is not an error.** Silence, or nothing but fillers,
+  leaves no trace: the end sound plays, but there is no notification, no
+  history entry, and the clipboard is untouched. Releasing the key while a
+  (rarely) slow start is still under way never opens the microphone and ends
+  the same way.
+- **A failure writes nothing.** Nothing is pasted and the clipboard is left
+  alone; the error shows in the menu, in a notification and in the history,
+  like a failed correction.
+- **History.** A dictation appears with a preview; clicking it puts the
+  dictated text on the clipboard again.
+
+| `output` | what happens |
+|---|---|
+| `cursor` | the text goes to the clipboard, a synthetic ⌘V pastes it into the focused app, and 300 ms later the previous clipboard is put back — unless something else was copied meanwhile |
+| `clipboard` | the text goes to the clipboard, nothing is pasted |
+| `both` (default) | pasted as with `cursor`, and left on the clipboard |
+
+The paste is a synthetic keystroke: whatever has focus receives it, and
+czechator cannot tell whether it landed anywhere.
+
+**Fillers** are removed as whole words or phrases, ignoring case and accents —
+`ehm` takes `Ehm` and `EHM` but not `ehmota`. A comma right after a filler goes
+with it; the comma before it only when what follows is the end of the text or
+`.` `?` `!` `,`. A filler that is a sentence of its own takes its full stop with
+it, and at the start of a sentence the next word inherits its capital:
+
+| dictated | written |
+|---|---|
+| `Ehm, zítra přijdu.` | `Zítra přijdu.` |
+| `Řekl, ehm, že přijde.` | `Řekl, že přijde.` |
+| `Přijdu. Ehm. Pak půjdu.` | `Přijdu. Pak půjdu.` |
+| `Půjdu, ehm, zítra.` | `Půjdu, zítra.` — see [Known limitations](#known-limitations) |
+
+Text that contains no filler is written byte for byte as recognised.
+
+**Recognition** is Apple's `DictationTranscriber` (through `SpeechAnalyzer`),
+on the device, with punctuation on. The first time dictation is set up, macOS
+may need to download the Czech speech data; that starts in the background, and
+a hold before it finishes reports that the data is still downloading. The
+recogniser gets 10 s to start and 30 s to finish a transcript before the
+dictation is reported as failed.
+
+**Permissions.** Dictation needs three:
+
+- **Microphone** and **Speech Recognition** are asked for when dictation gets
+  switched on — when you save the settings with it on, or at launch (and on
+  reload) when the config already enables it, e.g. by hand, and macOS has never
+  had an answer. They come after Accessibility, if that is still missing. While
+  dictation is off, they are never asked for.
+- **Accessibility**, to see the key being held and to send the paste — the same
+  permission the double tap uses, asked for the same way.
+
+If one is denied, the menu says where to enable it in System Settings. Granting
+it there later is picked up the next time you open the menu or switch to the
+app.
+
+**Sharing a key with the double tap works**, with one overlap to know about: a
+press that lasts between `holdMs` and `maxHoldMs` (300–500 ms by default)
+counts as dictation, not as a tap. A confirmed hold cancels a pending double
+tap, so one press never does both — but a slow second tap opens the microphone
+and ends as an empty dictation instead of fixing the clipboard. Nothing
+enforces a gap; if it bothers you, set `holdMs` above `maxHoldMs` or put
+dictation on another key. While a dictation is recording the correction
+triggers are ignored, and a hold is ignored while a correction runs.
+
+**A broken `dictation:` section disables dictation and nothing else.** An
+unknown transcriber `kind`, a misspelled `modifier`, an empty locale or an
+empty filler turns dictation off; the correction and `czechator fix` keep
+working. The menu and the dictation tab say what is wrong, saving from the
+other tabs leaves the hand-written section as it is, and the dictation tab
+offers *Nahradit výchozím nastavením* to replace it with the defaults.
 
 ## Tuning segmentation
 
@@ -633,9 +799,9 @@ rebuild.
   record for you (`make reset-accessibility` does it on its own), but granting
   it again is yours to do. A Developer ID signature does not change, so the
   permission survives — see [Signing](#signing). This affects the double-tap
-  trigger only.
-- **Neither trigger fires into a secure input field.** While a password field
-  has focus, macOS delivers no key events to any application.
+  trigger and dictation; the key combination needs no permission.
+- **Neither correction trigger fires into a secure input field.** While a
+  password field has focus, macOS delivers no key events to any application.
 - **Wrong diacritics are not detected.** Verification proves nothing *but*
   diacritics changed; it cannot prove the diacritics are right. `bít` and `byt`
   fold identically, so picking the wrong one passes. That is a model-quality
@@ -699,27 +865,70 @@ rebuild.
 - **Changing a built-in default does not reach existing installations.** The
   config file is materialized in full on first run and then wins. Rules that
   exist to prevent corruption are therefore kept out of the config entirely.
-- **The clipboard is replaced silently.** There is no diff preview yet; the
-  history in the menu bar is the undo.
+- **A correction replaces the clipboard silently.** There is no diff preview
+  yet; the history in the menu bar is the undo.
 - **Distribution needs notarization.** A Developer ID signature is enough on
   your own machine, where a locally built app carries no quarantine attribute.
   Handing the `.app` to someone else would additionally need notarization, which
   this project does not do — `spctl` rejects the bundle as
   `Unnotarized Developer ID`.
 
+Dictation has limitations of its own:
+
+- **The transcript is what the recogniser heard.** Nothing checks it, and
+  nothing corrects it: there are no slip-of-the-tongue fixes, and English terms
+  inside Czech speech often come out mangled.
+- **Speaking before the start sound loses the first syllables.** The
+  microphone opens only after the hold is confirmed; the sound is the signal.
+- **The paste needs a focused text field.** A secure field, or a window with no
+  focused field, gets nothing, and czechator cannot tell. With `both` or
+  `clipboard` the text is still on the clipboard; with `cursor` it is not.
+- **`cursor` restores the clipboard only if nothing else was copied within
+  300 ms.** The restore puts back every type that could be read as data; what
+  an app only promised to provide later, such as a file promise, is lost. A
+  clipboard-history tool sees the dictated text for those 300 ms, and an app
+  slower than that to read the clipboard would paste the restored content
+  instead.
+- **A comma before a removed filler can survive.** `Půjdu, ehm, zítra.` becomes
+  `Půjdu, zítra.` — the comma may belong to the sentence (`Řekl, ehm, že
+  přijde.` needs it), and the cleaner cannot tell which. `Ehm...` can leave
+  `..` behind.
+- **A slow double tap on the dictation key becomes a dictation.** With both on
+  the same key, a press between `holdMs` and `maxHoldMs` opens the microphone
+  instead of counting as a tap; nothing enforces a gap between the two values.
+- **An audio device change during a hold** (AirPods connecting, say) can end
+  the recording early.
+- **Czech only, macOS 26 or newer, on-device Apple recogniser only.** The first
+  use may have to download the Czech speech data, and dictation reports that
+  it is downloading until it is done.
+
 ## Architecture
 
 ```
 Sources/
-  CzechatorCore/     format detection, segmentation, verification, providers
+  CzechatorCore/     format detection, segmentation, verification, providers,
+                     dictation logic
   czechator/         CLI
-  CzechatorApp/      menu bar app, hotkey, clipboard, Keychain
+  CzechatorApp/      menu bar app, hotkey, clipboard, Keychain, microphone,
+                     speech recognition
 llm/                 Python pipeline that fine-tunes the czechator-* models
 ```
 
-`CzechatorCore` never imports AppKit, SwiftUI, Security or Carbon — the clipboard,
-the hotkey and the Keychain all live in the app shell. The core is therefore
-portable and every interesting rule in it is tested headlessly.
+`CzechatorCore` never imports AppKit, SwiftUI, Security, Carbon, AVFoundation or
+Speech — the clipboard, the hotkey, the Keychain, the microphone and the
+recogniser all live in the app shell. The core is therefore portable and every
+interesting rule in it is tested headlessly.
+
+Dictation is split along the same line. The core holds what can be decided
+without hardware: `DictationConfig`, `FillerCleaner`, `HoldDetector` (a press
+becomes a hold, a tap or part of a shortcut — fed events and times, no clock)
+and the `SpeechToTextProvider` protocol with its `TranscriptionSession`. The
+app holds what touches the system: `AppleDictationProvider` (the only
+implementation, `@available(macOS 26, *)`), `MicrophoneCapture`, `HoldMonitor`
+(the `NSEvent` monitors that feed `HoldDetector`), and the controller and output
+writer that tie them together. The transcriber is chosen by
+`transcriber.kind` the way an LLM backend is chosen by a profile's `kind`, so an
+HTTP service can be added later as one more implementation.
 
 The central design decision: **handlers report ranges, they never serialize.**
 `JSONSerialization` would lose key order and formatting, so a handler only says
@@ -739,6 +948,11 @@ none of which the design anticipated.
 supersedes its section on verification: it is the design note for the per-word
 budget, and it records what the relaxation costs as well as what it buys.
 
+[`docs/superpowers/specs/2026-12-02-diktovani-design.md`](docs/superpowers/specs/2026-12-02-diktovani-design.md)
+is the design note for dictation, and it supersedes the original note's
+statement of purpose: czechator is a Czech helper now, not a tool that only
+ever changes diacritics.
+
 ### Testing
 
 `make test`, never `swift test` — the flags that let swift-testing run under
@@ -756,6 +970,14 @@ controls are live — live in `SettingsFormState` rather than inside the view, s
 they are tested as ordinary logic. Every bug that has escaped review is pinned
 by a test that fails if it is reintroduced.
 
+Dictation is tested the same way, through fakes in
+`Tests/CzechatorAppTests/DictationFakes.swift`: a `SpeechToTextProvider` and
+session, a microphone, a pasteboard and a paste keystroke. Holds,
+cancellations, failures, empty transcripts, the 5-minute limit and the
+clipboard restore all run without a microphone, the Speech framework or a real
+paste; `AppModel` takes its dictation trigger, controller factory and
+permission checks from outside, like the correction trigger.
+
 One of those is worth naming, because no ordinary test could have caught it:
 `protectedIndices` was declared only in a protocol extension, so through an
 `any FormatHandler` it dispatched statically to the empty default and the whole
@@ -765,7 +987,9 @@ a mutation check stayed green when it should have gone red, and it is now pinned
 by a test that goes through the existential.
 
 What is still not covered is SwiftUI itself: that the right controls appear in
-the right sections is verified by review, not by tests. ViewInspector would
+the right sections is verified by review, not by tests. Neither is the real
+microphone, `DictationTranscriber`, or a paste into another application — those
+are checked by hand. ViewInspector would
 cover it but cannot be built here — it imports XCTest unconditionally, and
 Command Line Tools ship only Testing.framework.
 

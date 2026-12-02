@@ -94,3 +94,38 @@ model výrazy naučil.
 **Co to stojí.** Jeden placený batch na iteraci a ruční kontrola. Bez kontroly
 by se do dat dostaly chyby generátoru u přesně těch slov, kde na správnosti
 záleží nejvíc.
+
+## 4. Whisper jako druhá služba přepisu (`openai-compat`)
+
+**Problém.** Diktování dnes umí jen Apple `DictationTranscriber`: jen macOS
+26+, kvalitu přepisu nejde ovlivnit a anglické výrazy v české větě často
+zkomolí.
+
+**Návrh.** Druhý `TranscriberKind`, `openai-compat`: Whisper běžící jako
+samostatná služba (např. whisper.cpp `whisper-server`, endpoint
+`/v1/audio/transcriptions`), ke které czechator dostane jen konfiguraci —
+`endpoint`, `model`, `timeoutSeconds`, volitelně `apiKey` jako `SecretRef`.
+Relace audio jen sbírá a po puštění klávesy ho pošle jako WAV. Rozhraní je
+připravené (`SpeechToTextProvider`, `makeTranscriber`); chybí implementace a
+společný adaptér `BufferedTranscriptionSession`. Podrobnosti ve
+`docs/superpowers/specs/2026-12-02-diktovani-design.md`, §5 a §9.
+
+**Co to stojí.** Uživatel si službu a model spravuje sám (GB na disku). Přepis
+čeká na celý záznam, takže je pomalejší než streamovaný Apple. U vzdálené
+služby audio odchází z Macu — README to musí říct stejně jasně jako u LLM
+profilu.
+
+## 5. Učení berliček
+
+**Problém.** Seznam berliček je ruční. Vlastní vycpávky („jako“, „prostě“,
+„v podstatě“) si uživatel musí všimnout a dopsat sám; přitom je to slovo,
+které jinde ve větě význam nese, takže prosté přidání do seznamu ho maže i
+tam.
+
+**Návrh.** Nejdřív zkušenost s ručním seznamem. Pak třeba nabídka v historii
+diktátů: označit slovo jako berličku a přidat ho do `fillers`; nebo statistika
+nejčastějších slov na začátku vět a mezi čárkami jako podklad.
+
+**Co to stojí.** Automatické učení bez potvrzení by mazalo slova s významem —
+přesně to, co diktování slibuje nedělat. Ukládání diktátů kvůli statistice je
+otázka soukromí jako u učicího režimu (§2).

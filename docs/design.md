@@ -23,6 +23,13 @@
 >   obsah schránky ani API klíč
 >
 > Escapování JSONu i entit se navíc přepsalo z příznaků na indexy podle grafémů.
+>
+> **Účel (§1) už neplatí celý.** Czechator není nástroj, který mění jen
+> diakritiku, ale pomocník s češtinou na Macu: vedle opravy diakritiky umí
+> diktování. Nové vymezení zavádí
+> `docs/superpowers/specs/2026-12-02-diktovani-design.md` (§1 a §11). Všechno,
+> co tento dokument slibuje o opravě diakritiky, platí dál — jen už to nejsou
+> sliby czechatoru jako celku; diktování žádnou z těchto záruk nemá.
 
 Datum: 2026-08-19
 Stav: schváleno, připraveno k rozpracování do implementačního plánu

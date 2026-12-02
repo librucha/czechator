@@ -1,6 +1,6 @@
 # Diktování — design
 
-**Stav:** návrh k implementaci
+**Stav:** implementováno; kde se kód odchýlil, je to vyznačeno (§8, §9)
 **Datum:** 2026-12-02
 
 ## 1. Záměr
@@ -202,6 +202,15 @@ nedá zjistit, zůstává to jako omezení (README).
   řeči (`NSSpeechRecognitionUsageDescription`), česky, v
   `Resources/Info.plist`. Žádá se o ně až při zapnutí diktování, ne při
   startu aplikace.
+
+  *Upřesněno při implementaci:* „při zapnutí“ znamená každé nastavení
+  diktování, které ho najde zapnuté — po uložení nastavení se zapnutým
+  diktováním, ale i při startu aplikace (a při znovunačtení konfigurace),
+  když je diktování zapnuté už v konfiguraci (třeba ručně) a systém se na
+  oprávnění ještě nikdy neptal. Jinak by ručně zapnuté diktování nemělo jak
+  o oprávnění požádat. Dokud je diktování vypnuté, nežádá se nikdy;
+  oprávnění už odmítnuté se znovu nežádá (to jde jen v Nastavení systému),
+  menu jen řekne kde.
 - Jazykové prostředky pro češtinu může systém poprvé stáhnout
   (`AssetInventory`); stav stahování se oznámí, diktování do té doby
   nedostupné.
@@ -221,6 +230,9 @@ dictation:
     kind: apple              # apple (zatím jediná hodnota)
   fillers: [ehm, eh, hm, hmm, eee]
 ```
+
+*Doplněno při implementaci:* klíč `sound: true` (`true | false`) vypíná
+zvuk na začátku i na konci; ikona stav ukáže vždy (§10).
 
 Budoucí Whisper služba by vypadala takto (teď neplatné, `kind` mimo `apple`
 konfigurace odmítne se srozumitelnou chybou):

@@ -6,7 +6,9 @@ enum PermissionState: Equatable {
 }
 
 /// The two permissions dictation needs: the microphone and speech
-/// recognition. Asked for when dictation is switched on, never at launch.
+/// recognition. Asked for whenever dictation is set up enabled: after saving
+/// the settings with it on, or at launch and on reload when the config already
+/// enables it and the permission was never answered. Never while it is off.
 enum DictationPermissions {
 
     static var microphone: PermissionState {
