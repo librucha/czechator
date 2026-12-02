@@ -102,7 +102,9 @@ dlouhé diktáty.
   potvrzením se nic neotevře, po potvrzení se nahrávka zahodí a relace
   zruší (`cancel()`). *Upřesněno při implementaci:* myš a modifikátory
   držené předem — viz Odchylky v záhlaví.
-- Po puštění: konec nahrávání, přepis, úklid, výstup.
+- Po puštění: konec nahrávání, přepis, úklid, výstup. *Doplněno po ručním
+  testu:* mikrofon nahrává po puštění ještě 250 ms — bez toho se ztrácelo
+  poslední slovo.
 - Horní mez délky nahrávky (bezpečnost proti zaseknuté klávese); hodnota je
   na builderovi, rozumně jednotky minut.
 - Sdílí detekci událostí s `DoubleTapMonitor` (`NSEvent` global + local

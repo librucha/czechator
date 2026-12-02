@@ -18,7 +18,8 @@ private final class DictationHarness {
     private(set) var controller: DictationController!
 
     init(
-        result: Result<String, any Error> = .success("ahoj"), maxDuration: Duration = .seconds(300)
+        result: Result<String, any Error> = .success("ahoj"), maxDuration: Duration = .seconds(300),
+        releaseGrace: Duration = .zero
     ) {
         session = FakeTranscriptionSession(result: result)
         provider = FakeSpeechToTextProvider(session: session)
@@ -34,6 +35,7 @@ private final class DictationHarness {
             mode: .both,
             sounds: sounds,
             maxDuration: maxDuration,
+            releaseGrace: releaseGrace,
             onPhase: { [unowned self] in phases.append($0) },
             onOutcome: { [unowned self] in outcomes.append($0) }
         )
@@ -79,6 +81,42 @@ private let chunkB = AudioChunk(samples: [0.3], sampleRate: 16_000)
     #expect(h.phases == [.starting, .recording, .finishing, .idle])
     #expect(!h.capture.isRunning)
     #expect(h.sounds.ends == 1)
+}
+
+@MainActor
+@Test func releaseKeepsTheMicrophoneOpenForTheGrace() async {
+    // The last word is still in flight when the key comes up: the tap's
+    // partial buffer and whatever the converter holds back. Stopping at once
+    // cut it off.
+    let h = DictationHarness(releaseGrace: .milliseconds(200))
+    h.controller.begin()
+    #expect(await h.waitForPhase(.recording))
+    await h.capture.emit(chunkA)
+    h.controller.end()
+
+    #expect(h.controller.phase == .finishing)
+    #expect(h.capture.isRunning)
+    await h.capture.emit(chunkB)
+
+    #expect(await h.waitForOutcome())
+    #expect(h.session.chunks == [chunkA, chunkB])
+    #expect(!h.capture.isRunning)
+    #expect(h.outcomes == [.text("ahoj")])
+}
+
+@MainActor
+@Test func releaseDuringStartSkipsTheGrace() async {
+    // The microphone never opened, so there is nothing to wait for.
+    let h = DictationHarness(result: .success(""), releaseGrace: .seconds(60))
+    h.provider.startGate.close()
+    h.controller.begin()
+    #expect(await h.waitUntil { h.provider.startCount == 1 })
+    h.controller.end()
+    h.provider.startGate.release()
+
+    #expect(await h.waitForOutcome())
+    #expect(h.capture.startCount == 0)
+    #expect(h.outcomes == [.cancelled])
 }
 
 @MainActor

@@ -47,6 +47,13 @@ final class DictationController {
     private let mode: DictationOutput
     private let sounds: (any DictationSounds)?
     private let maxDuration: Duration
+    /// How long the microphone stays open after the key comes up.
+    ///
+    /// People let go the moment they finish the last word, and that word is
+    /// still in flight: the tap delivers audio in ~0.1 s blocks, so the block
+    /// being filled at release was dropped by an immediate stop, and the
+    /// converter holds back a little more. Observed as a lost last word.
+    private let releaseGrace: Duration
     private let onPhase: @MainActor (DictationPhase) -> Void
     private let onOutcome: @MainActor (DictationOutcome) -> Void
 
@@ -62,6 +69,7 @@ final class DictationController {
         mode: DictationOutput,
         sounds: (any DictationSounds)?,
         maxDuration: Duration = .seconds(300),
+        releaseGrace: Duration = .milliseconds(250),
         onPhase: @escaping @MainActor (DictationPhase) -> Void,
         onOutcome: @escaping @MainActor (DictationOutcome) -> Void
     ) {
@@ -73,6 +81,7 @@ final class DictationController {
         self.mode = mode
         self.sounds = sounds
         self.maxDuration = maxDuration
+        self.releaseGrace = releaseGrace
         self.onPhase = onPhase
         self.onOutcome = onOutcome
     }
@@ -99,7 +108,7 @@ final class DictationController {
         guard let attempt else { return }
         switch phase {
         case .starting: attempt.endRequested = true
-        case .recording: finish(attempt)
+        case .recording: finish(attempt, recording: true)
         case .idle, .finishing: break
         }
     }
@@ -134,7 +143,7 @@ final class DictationController {
         // Released while the session was opening: the key is already up, so
         // there is nothing to record. No microphone, no start sound.
         if attempt.endRequested {
-            finish(attempt)
+            finish(attempt, recording: false)
             return
         }
         do {
@@ -161,12 +170,17 @@ final class DictationController {
         { chunk in session.append(chunk) }
     }
 
-    private func finish(_ attempt: Attempt) {
+    /// `recording` says whether the microphone is open; only then is there a
+    /// tail worth waiting for. During the grace the phase is already
+    /// `.finishing`, so a cancel or a new hold is ignored — the key is up.
+    private func finish(_ attempt: Attempt, recording: Bool) {
         guard let session = attempt.session else { return }
         attempt.timer?.cancel()
-        capture.stop()
         setPhase(.finishing)
+        let grace = recording ? releaseGrace : .zero
         Task {
+            if grace > .zero { try? await Task.sleep(for: grace) }
+            capture.stop()
             let outcome = await finisher.finish(session)
             if case .text(let text) = outcome {
                 await output.write(text, mode: mode)

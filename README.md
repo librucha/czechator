@@ -235,7 +235,7 @@ to change before handing the `.app` to someone else.
 
 ```bash
 make build     # both targets
-make test      # 565 tests
+make test      # 567 tests
 make icon      # build/Czechator.icns from img/exports/AppIcon.appiconset
 make app       # build/Czechator.app
 make fixtures  # regenerate the embedded fixtures after editing Fixtures/
@@ -678,8 +678,10 @@ It needs macOS 26 and the app; the CLI has no dictation.
    then the microphone opens, the start sound plays (*Tink*) and the menu bar
    icon turns into a microphone. **Speak now** — anything said before the sound
    is not recorded.
-3. **Release.** Recording stops, the icon shows an hourglass while the
-   transcript is finished, fillers are removed, the text is written out and the
+3. **Release.** The microphone keeps recording for another 250 ms — the last
+   word is usually still being spoken, or still in flight, when the key comes
+   up — then stops. The icon shows an hourglass while the transcript is
+   finished, fillers are removed, the text is written out and the
    end sound plays (*Pop*). `sound: false` silences both sounds; the icon shows
    the state either way.
 
@@ -900,6 +902,9 @@ Dictation has limitations of its own:
   inside Czech speech often come out mangled.
 - **Speaking before the start sound loses the first syllables.** The
   microphone opens only after the hold is confirmed; the sound is the signal.
+- **Releasing mid-word can still cut the word.** Recording runs on for 250 ms
+  after release, enough for a word you have just finished, not for one you
+  are still saying.
 - **A hesitant shortcut or ⌘-click on the dictation key opens the
   microphone.** The hold is confirmed for any press still clean after
   `holdMs`. Hold ⌘ for 400 ms (default `holdMs` 300) and then press C or

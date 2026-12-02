@@ -133,6 +133,7 @@ final class Harness {
                     locale: Locale(identifier: config.locale),
                     mode: config.output,
                     sounds: nil,
+                    releaseGrace: .zero,
                     onPhase: onPhase,
                     onOutcome: onOutcome)
             },
